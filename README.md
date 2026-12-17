@@ -88,9 +88,9 @@ Release builds on GitHub Actions are signed when the `SPAMWALL_KEYSTORE_BASE64`,
 
 ## Releases
 
-Download the signed APK from [GitHub Releases](https://github.com/jayveerraj/SpamWall/releases).
-Builds between releases are available as the **SpamWall-release** artifact of the latest successful
-[Android Build](https://github.com/jayveerraj/SpamWall/actions/workflows/android.yml) run on `main`.
+Download the newest signed APK: [SpamWall.apk](https://github.com/jayveerraj/SpamWall/releases/latest/download/SpamWall.apk).
+Every signed build on `main` replaces the APK in the `latest-build` release; older versions stay
+on [GitHub Releases](https://github.com/jayveerraj/SpamWall/releases).
 
 The release signing key must never change: Android only installs an update over an existing
 install if it is signed with the same key, so a new key would force users to uninstall first

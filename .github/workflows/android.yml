@@ -46,3 +46,53 @@ jobs:
       with:
         name: SpamWall-release
         path: ./app/build/outputs/apk/release/*.apk
+
+  # Keeps one rolling release with the newest signed APK, so it can always be downloaded from
+  # https://github.com/jayveerraj/SpamWall/releases/latest/download/SpamWall.apk
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-latest-build
+
+    steps:
+    - name: Clone repository with history
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+        path: src
+    - name: Download release APK artifact
+      uses: actions/download-artifact@v8
+      with:
+        name: SpamWall-release
+    # Unsigned builds are named app-release-unsigned.apk, so this also stops them from being published.
+    - name: Check APK signature
+      run: |
+        APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)apksigner"
+        "$APKSIGNER" verify app-release.apk
+        mv app-release.apk SpamWall.apk
+    - name: Update the latest-build release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        VERSION="$("$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)aapt2" dump badging SpamWall.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)"
+        # Lists the commits since the APK in the previous latest-build release.
+        PREV="$(git -C src rev-parse -q --verify 'refs/tags/latest-build^{commit}' || true)"
+        if [ -n "$PREV" ] && git -C src merge-base --is-ancestor "$PREV" "$GITHUB_SHA"; then
+          CHANGES="$(git -C src log --no-merges --format='- %s' "$PREV..$GITHUB_SHA")"
+        else
+          CHANGES="$(git -C src log --no-merges --format='- %s' -n 20 "$GITHUB_SHA")"
+        fi
+        TITLE="Version $VERSION"
+        NOTES="$(printf '## Changes\n%s\n\nSigned release APK built from %s by %s/%s/actions/runs/%s' "${CHANGES:-- No changes}" "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")"
+        if gh release view latest-build > /dev/null 2>&1; then
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest-build" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+          gh release upload latest-build SpamWall.apk --clobber
+          gh release edit latest-build --title "$TITLE" --notes "$NOTES" --latest
+        else
+          gh release create latest-build SpamWall.apk --target "$GITHUB_SHA" --title "$TITLE" --notes "$NOTES" --latest
+        fi
