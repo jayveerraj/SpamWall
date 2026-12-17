@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">SpamWall</string>
+
+    <string name="tab_home">Home</string>
+    <string name="tab_rules">Rules</string>
+    <string name="tab_lists">Lists</string>
+    <string name="tab_history">History</string>
+
+    <string name="save">Save</string>
+    <string name="add">Add</string>
+    <string name="delete">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="close">Close</string>
+
+    <!-- Rule actions -->
+    <string name="action_block">Block</string>
+    <string name="action_silence">Silence</string>
+    <string name="action_allow">Allow</string>
+    <string name="action_block_help">The call is rejected; your phone never rings.</string>
+    <string name="action_silence_help">The call shows on screen without ringing or vibrating, so you can still pick it up.</string>
+    <string name="action_allow_help">The call always rings, even if another rule would block or silence it.</string>
+
+    <!-- Verdicts: what SpamWall does or did with a call -->
+    <string name="rule_from_list">%1$s (list %2$s)</string>
+    <string name="verdict_disabled">Protection is off: it would ring.</string>
+    <string name="verdict_no_match">No rule matches: it would ring.</string>
+    <string name="verdict_hidden">Hidden number: blocked.</string>
+    <string name="verdict_unverified">Caller ID failed network verification: blocked.</string>
+    <string name="verdict_repeated">Rang because it called again within a few minutes.</string>
+    <string name="verdict_blocked_by">Blocked by %1$s</string>
+    <string name="verdict_silenced_by">Silenced by %1$s</string>
+    <string name="verdict_allowed_by">Allowed by %1$s</string>
+
+    <!-- Home -->
+    <string name="role_missing_title">SpamWall is not screening calls</string>
+    <string name="role_missing_text">Android only lets the app chosen as \"Caller ID &amp; spam app\" check incoming calls. Your phone app stays as it is.</string>
+    <string name="role_request">Choose SpamWall</string>
+    <string name="role_unavailable">This phone does not offer the call screening role, so SpamWall can\'t block calls here.</string>
+    <string name="status_active">Protection is on</string>
+    <string name="status_rule_count">Active rules: %1$d. Calls from your contacts always ring.</string>
+    <string name="status_paused">Protection is paused</string>
+    <string name="setting_enabled">Protection</string>
+    <string name="setting_block_hidden">Block hidden numbers</string>
+    <string name="setting_block_hidden_summary">Callers who hide their number (private / unknown)</string>
+    <string name="setting_block_unverified">Block spoofed caller IDs</string>
+    <string name="setting_block_unverified_summary">When your network reports the caller ID failed verification (STIR/SHAKEN). Few networks outside the US do this yet.</string>
+    <string name="setting_needs_android_11">Needs Android 11 or newer</string>
+    <string name="setting_allow_repeated">Let repeated callers ring</string>
+    <plurals name="setting_allow_repeated_summary">
+        <item quantity="one">If a blocked number calls again within %1$d minute, let it ring: it may be an emergency.</item>
+        <item quantity="other">If a blocked number calls again within %1$d minutes, let it ring: it may be an emergency.</item>
+    </plurals>
+    <string name="test_title">Test a number</string>
+    <string name="test_hint">Phone number</string>
+    <string name="test_read_as">Read as %1$s</string>
+
+    <!-- Rules -->
+    <string name="rules_title">My rules</string>
+    <string name="rules_empty">No rules yet. Tap + to block a number, a whole series like +91 140*, or a country like +92*.</string>
+    <string name="rule_add">Add rule</string>
+    <string name="rule_edit">Edit rule</string>
+    <string name="rule_pattern">Number or pattern</string>
+    <string name="rule_pattern_help">Include the country code. * = any digits, ? = one digit, /regex/ for advanced patterns.</string>
+    <string name="rule_label">Note (optional)</string>
+
+    <!-- Lists -->
+    <string name="lists_title">Subscribed lists</string>
+    <string name="lists_sync_now">Sync now</string>
+    <string name="lists_intro">Rule lists downloaded from the internet and refreshed daily. Calls are always checked offline.</string>
+    <string name="lists_add_india">Add the SpamWall India list</string>
+    <string name="list_add">Add list</string>
+    <string name="list_name">Name</string>
+    <string name="list_url">Address</string>
+    <string name="list_url_help">https address of a CSV or plain-text list</string>
+    <string name="list_url_https">Only https:// addresses are allowed</string>
+    <string name="list_url_taken">You already subscribed to this list</string>
+    <string name="list_never_synced">Not downloaded yet</string>
+    <plurals name="list_status">
+        <item quantity="one">%1$d rule · updated %2$s</item>
+        <item quantity="other">%1$d rules · updated %2$s</item>
+    </plurals>
+    <plurals name="list_skipped">
+        <item quantity="one">%1$d invalid line ignored</item>
+        <item quantity="other">%1$d invalid lines ignored</item>
+    </plurals>
+    <string name="list_delete_title">Delete %1$s?</string>
+    <string name="list_delete_text">Its rules will stop applying immediately.</string>
+
+    <!-- History -->
+    <string name="history_title">History</string>
+    <string name="history_empty">Calls SpamWall blocks or silences will show up here.</string>
+    <string name="history_clear">Clear</string>
+    <string name="history_clear_confirm">Clear the whole history?</string>
+    <string name="hidden_number">Hidden number</string>
+    <string name="history_always_allow">Always allow this number</string>
+    <string name="history_always_block">Always block this number</string>
+    <string name="history_copy">Copy number</string>
+    <string name="history_allowed_label">Allowed from history</string>
+    <string name="history_blocked_label">Blocked from history</string>
+</resources>

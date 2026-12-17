@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A shield built from bricks: the "wall" in SpamWall. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,27L77,35.5V52C77,66.5 67,77.5 54,82C41,77.5 31,66.5 31,52V35.5Z" />
+    <path
+        android:pathData="M31,46H77M31,57H77M32.5,68H75.5M54,35V46M42,46V57M66,46V57M54,57V68M45,68V77M63,68V77"
+        android:strokeWidth="2.2"
+        android:strokeColor="@color/ic_launcher_background" />
+</vector>

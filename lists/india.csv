@@ -1,0 +1,13 @@
+# SpamWall India list
+#
+# Subscribe in SpamWall: Lists → "Add the SpamWall India list", or add this file's raw URL:
+# https://raw.githubusercontent.com/jayveerraj/SpamWall/main/lists/india.csv
+#
+# Format: pattern,action,label   (see README.md, "Rule lists")
+# Only number *series* belong here, never individual people's numbers: see README.md, "Contributing to the lists".
+#
+# Not included on purpose:
+# - 1600 / 160 series: TRAI reserves these for banks, insurers, government and other regulated service calls.
+# - Whole countries: many people have family abroad. Add country rules (e.g. +92*) in your own rules instead.
+pattern,action,label
++91 140*,block,TRAI 140 series: promotional telemarketing
