@@ -86,6 +86,15 @@ Requires JDK 17+ and the Android SDK (compileSdk 37).
 Release builds on GitHub Actions are signed when the `SPAMWALL_KEYSTORE_BASE64`,
 `SPAMWALL_KEYSTORE_PASSWORD` and `SPAMWALL_KEY_ALIAS` secrets are set.
 
+## Releases
+
+Signed, installable APKs come from the **SpamWall-release** artifact of the latest successful
+[Android Build](https://github.com/jayveerraj/SpamWall/actions/workflows/android.yml) run on `main`.
+
+The release signing key must never change: Android only installs an update over an existing
+install if it is signed with the same key, so a new key would force users to uninstall first
+(losing their rules and lists).
+
 ## Credits
 
 - [SpamBlocker](https://github.com/aj3423/SpamBlocker) by aj3423 (MIT). Studying its call screening
