@@ -33,13 +33,23 @@
     <string name="verdict_allowed_by">Allowed by %1$s</string>
 
     <!-- Home -->
-    <string name="role_missing_title">SpamWall is not screening calls</string>
+    <string name="role_missing_title">Not set as call screening app</string>
     <string name="role_missing_text">Android only lets the app chosen as \"Caller ID &amp; spam app\" check incoming calls. Your phone app stays as it is.</string>
     <string name="role_request">Choose SpamWall</string>
     <string name="role_unavailable">This phone does not offer the call screening role, so SpamWall can\'t block calls here.</string>
-    <string name="status_active">Protection is on</string>
+    <string name="status_active">Protection active</string>
     <string name="status_rule_count">Active rules: %1$d. Calls from your contacts always ring.</string>
-    <string name="status_paused">Protection is paused</string>
+    <string name="status_paused">Protection off</string>
+    <string name="status_paused_text">Every call rings until you turn protection back on.</string>
+    <plurals name="home_stopped_today">
+        <item quantity="one">call blocked or silenced today</item>
+        <item quantity="other">calls blocked or silenced today</item>
+    </plurals>
+    <string name="home_settings_title">Screening</string>
+    <string name="home_recent_title">Recently blocked</string>
+    <string name="home_see_all">See all</string>
+    <string name="state_on">On</string>
+    <string name="state_off">Off</string>
     <string name="setting_enabled">Protection</string>
     <string name="setting_block_hidden">Block hidden numbers</string>
     <string name="setting_block_hidden_summary">Callers who hide their number (private / unknown)</string>
@@ -57,7 +67,8 @@
 
     <!-- Rules -->
     <string name="rules_title">My rules</string>
-    <string name="rules_empty">No rules yet. Tap + to block a number, a whole series like +91 140*, or a country like +92*.</string>
+    <string name="rules_empty_title">No rules yet</string>
+    <string name="rules_empty">Tap + to block a number, a whole series like +91 140*, or a country like +92*.</string>
     <string name="rule_add">Add rule</string>
     <string name="rule_edit">Edit rule</string>
     <string name="rule_pattern">Number or pattern</string>
@@ -69,6 +80,8 @@
     <string name="lists_sync_now">Sync now</string>
     <string name="lists_intro">Rule lists downloaded from the internet and refreshed daily. Calls are always checked offline.</string>
     <string name="lists_add_india">Add the SpamWall India list</string>
+    <string name="lists_empty_title">No lists yet</string>
+    <string name="lists_empty_text">Subscribe to a shared list to block known spam numbers without writing the rules yourself.</string>
     <string name="list_add">Add list</string>
     <string name="list_name">Name</string>
     <string name="list_url">Address</string>
@@ -89,6 +102,7 @@
 
     <!-- History -->
     <string name="history_title">History</string>
+    <string name="history_empty_title">No calls screened yet</string>
     <string name="history_empty">Calls SpamWall blocks or silences will show up here.</string>
     <string name="history_clear">Clear</string>
     <string name="history_clear_confirm">Clear the whole history?</string>

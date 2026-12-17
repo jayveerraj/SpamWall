@@ -1,5 +1,11 @@
 package com.jayveerraj.spamwall.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,12 +21,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -55,8 +64,12 @@ fun ListsScreen(model: MainViewModel, modifier: Modifier = Modifier) {
     var deleting by remember { mutableStateOf<RuleList?>(null) }
 
     Box(modifier.fillMaxSize()) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 88.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 88.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "header") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ScreenTitle(stringResource(R.string.lists_title), Modifier.weight(1f))
                     if (syncing) {
@@ -75,18 +88,30 @@ fun ListsScreen(model: MainViewModel, modifier: Modifier = Modifier) {
                 )
             }
             if (lists.none { it.url == SPAMWALL_INDIA_LIST }) {
-                item {
+                item(key = "addIndia") {
                     OutlinedButton(
                         onClick = { model.addList("SpamWall India", SPAMWALL_INDIA_LIST) },
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                        modifier = Modifier.animateItem().padding(horizontal = 16.dp),
                     ) { Text(stringResource(R.string.lists_add_india)) }
+                }
+            }
+            if (lists.isEmpty()) {
+                item(key = "empty") {
+                    EmptyState(
+                        icon = Icons.Filled.Share,
+                        title = stringResource(R.string.lists_empty_title),
+                        text = stringResource(R.string.lists_empty_text),
+                        modifier = Modifier.animateItem(),
+                    )
                 }
             }
             items(lists, key = { it.id }) { list ->
                 ListCard(
                     list = list,
+                    syncing = syncing,
                     onEnabledChange = { model.setListEnabled(list, it) },
                     onDelete = { deleting = list },
+                    modifier = Modifier.animateItem(),
                 )
             }
         }
@@ -123,9 +148,38 @@ fun ListsScreen(model: MainViewModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun ListCard(list: RuleList, onEnabledChange: (Boolean) -> Unit, onDelete: () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun ListCard(
+    list: RuleList,
+    syncing: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val failed = list.lastError != null
+    val iconContainer by animateColorAsState(
+        when {
+            failed -> colors.errorContainer
+            list.enabled -> colors.primaryContainer
+            else -> colors.surfaceContainerHighest
+        },
+        label = "listIconContainer",
+    )
+    val iconContent by animateColorAsState(
+        when {
+            failed -> colors.onErrorContainer
+            list.enabled -> colors.onPrimaryContainer
+            else -> colors.onSurfaceVariant
+        },
+        label = "listIconContent",
+    )
+    ElevatedCard(modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Row(
+            Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TintedIcon(if (failed) Icons.Filled.Warning else Icons.Filled.Share, iconContainer, iconContent)
             Column(Modifier.weight(1f)) {
                 Text(list.name, style = MaterialTheme.typography.titleMedium)
                 Text(
@@ -152,6 +206,10 @@ private fun ListCard(list: RuleList, onEnabledChange: (Boolean) -> Unit, onDelet
             }
             Switch(checked = list.enabled, onCheckedChange = onEnabledChange)
             IconButton(onClick = onDelete) { Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete)) }
+        }
+        // Only enabled lists are downloaded, so only they show progress.
+        AnimatedVisibility(visible = syncing && list.enabled, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
 }

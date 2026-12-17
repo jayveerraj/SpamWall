@@ -1,6 +1,8 @@
 package com.jayveerraj.spamwall.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,11 +15,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -33,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -49,22 +55,28 @@ fun RulesScreen(model: MainViewModel, modifier: Modifier = Modifier) {
     var adding by remember { mutableStateOf(false) }
 
     Box(modifier.fillMaxSize()) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
-            item { ScreenTitle(stringResource(R.string.rules_title)) }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 88.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "title") { ScreenTitle(stringResource(R.string.rules_title)) }
             if (rules.isEmpty()) {
-                item { Text(stringResource(R.string.rules_empty), modifier = Modifier.padding(horizontal = 16.dp)) }
+                item(key = "empty") {
+                    EmptyState(
+                        icon = Icons.AutoMirrored.Filled.List,
+                        title = stringResource(R.string.rules_empty_title),
+                        text = stringResource(R.string.rules_empty),
+                        modifier = Modifier.animateItem(),
+                    )
+                }
             }
             items(rules, key = { it.id }) { rule ->
-                ListItem(
-                    headlineContent = { Text(rule.label.ifBlank { rule.pattern }) },
-                    supportingContent = {
-                        val pattern = if (rule.label.isBlank()) "" else "${rule.pattern} · "
-                        Text(pattern + actionLabel(rule.action))
-                    },
-                    trailingContent = {
-                        Switch(checked = rule.enabled, onCheckedChange = { model.saveRule(rule.copy(enabled = it)) })
-                    },
-                    modifier = Modifier.clickable { editing = rule },
+                RuleCard(
+                    rule = rule,
+                    onClick = { editing = rule },
+                    onEnabledChange = { model.saveRule(rule.copy(enabled = it)) },
+                    modifier = Modifier.animateItem().padding(horizontal = 16.dp),
                 )
             }
         }
@@ -92,6 +104,27 @@ fun RulesScreen(model: MainViewModel, modifier: Modifier = Modifier) {
                 adding = false
                 editing = null
             },
+        )
+    }
+}
+
+@Composable
+private fun RuleCard(rule: Rule, onClick: () -> Unit, onEnabledChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val style = actionStyle(rule.action)
+    val colors = MaterialTheme.colorScheme
+    val iconContainer by animateColorAsState(if (rule.enabled) style.container else colors.surfaceContainerHighest, label = "ruleIconContainer")
+    val iconContent by animateColorAsState(if (rule.enabled) style.content else colors.onSurfaceVariant, label = "ruleIconContent")
+    ElevatedCard(modifier.fillMaxWidth()) {
+        ListItem(
+            headlineContent = { Text(rule.label.ifBlank { rule.pattern }) },
+            supportingContent = {
+                val pattern = if (rule.label.isBlank()) "" else "${rule.pattern} · "
+                Text(pattern + actionLabel(rule.action))
+            },
+            leadingContent = { TintedIcon(style.icon, iconContainer, iconContent) },
+            trailingContent = { Switch(checked = rule.enabled, onCheckedChange = onEnabledChange) },
+            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            modifier = Modifier.clickable(onClick = onClick),
         )
     }
 }

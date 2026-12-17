@@ -4,81 +4,128 @@ import android.app.role.RoleManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jayveerraj.spamwall.R
+import com.jayveerraj.spamwall.data.CallEvent
+import com.jayveerraj.spamwall.rules.RuleAction
+import com.jayveerraj.spamwall.rules.ScreeningSettings
 import com.jayveerraj.spamwall.screening.Evaluation
 import com.jayveerraj.spamwall.screening.Screener
+import java.time.LocalDate
+import java.time.ZoneId
+
+private const val RECENT_COUNT = 3
 
 @Composable
-fun HomeScreen(model: MainViewModel, modifier: Modifier = Modifier) {
+fun HomeScreen(model: MainViewModel, modifier: Modifier = Modifier, onShowHistory: () -> Unit = {}) {
     val settings by model.settings.collectAsStateWithLifecycle()
     val ruleSet by model.ruleSet.collectAsStateWithLifecycle()
+    val history by model.history.collectAsStateWithLifecycle()
+    val stoppedToday = remember(history) {
+        val startOfDay = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        history.count { it.time >= startOfDay && it.action != RuleAction.ALLOW }
+    }
 
-    Column(modifier.verticalScroll(rememberScrollState())) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         ScreenTitle(stringResource(R.string.app_name))
-        RoleCard(protectionOn = settings.enabled, ruleCount = ruleSet?.size ?: 0)
-
-        SwitchRow(
-            title = stringResource(R.string.setting_enabled),
-            checked = settings.enabled,
-            onCheckedChange = { on -> model.updateSettings { it.copy(enabled = on) } },
-        )
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-        SwitchRow(
-            title = stringResource(R.string.setting_block_hidden),
-            summary = stringResource(R.string.setting_block_hidden_summary),
-            checked = settings.blockHidden,
-            onCheckedChange = { on -> model.updateSettings { it.copy(blockHidden = on) } },
-        )
-        val canVerify = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-        SwitchRow(
-            title = stringResource(R.string.setting_block_unverified),
-            summary = stringResource(if (canVerify) R.string.setting_block_unverified_summary else R.string.setting_needs_android_11),
-            checked = settings.blockUnverified && canVerify,
-            enabled = canVerify,
-            onCheckedChange = { on -> model.updateSettings { it.copy(blockUnverified = on) } },
-        )
-        val repeatMinutes = (Screener.REPEAT_WINDOW_MS / 60_000).toInt()
-        SwitchRow(
-            title = stringResource(R.string.setting_allow_repeated),
-            summary = pluralStringResource(R.plurals.setting_allow_repeated_summary, repeatMinutes, repeatMinutes),
-            checked = settings.allowRepeated,
-            onCheckedChange = { on -> model.updateSettings { it.copy(allowRepeated = on) } },
-        )
-        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        StatusCard(protectionOn = settings.enabled, ruleCount = ruleSet?.size ?: 0, stoppedToday = stoppedToday)
+        SectionTitle(stringResource(R.string.home_settings_title))
+        QuickToggles(settings, model::updateSettings)
+        Spacer(Modifier.height(16.dp))
         NumberTester(model)
+        RecentlyBlocked(history.take(RECENT_COUNT), onShowHistory)
     }
 }
 
 @Composable
-private fun RoleCard(protectionOn: Boolean, ruleCount: Int) {
+private fun SectionTitle(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 12.dp),
+    )
+}
+
+@Composable
+private fun StatusCard(protectionOn: Boolean, ruleCount: Int, stoppedToday: Int) {
     val context = LocalContext.current
     val roleManager = remember { context.getSystemService(RoleManager::class.java) }
     fun held() = roleManager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
@@ -90,31 +137,239 @@ private fun RoleCard(protectionOn: Boolean, ruleCount: Int) {
     val requestRole = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { roleHeld = held() }
 
     val active = roleHeld && protectionOn
+    val colors = MaterialTheme.colorScheme
+    val containerColor by animateColorAsState(
+        if (active) colors.primaryContainer else colors.errorContainer,
+        animationSpec = tween(400),
+        label = "statusContainer",
+    )
+    val contentColor by animateColorAsState(
+        if (active) colors.onPrimaryContainer else colors.onErrorContainer,
+        animationSpec = tween(400),
+        label = "statusContent",
+    )
+
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.errorContainer,
-        ),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor),
     ) {
-        Column(Modifier.padding(16.dp)) {
-            when {
-                !roleHeld -> {
-                    Text(stringResource(R.string.role_missing_title), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.role_missing_text), modifier = Modifier.padding(top = 4.dp))
-                    if (roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
-                        Button(
-                            onClick = { requestRole.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)) },
-                            modifier = Modifier.padding(top = 12.dp),
-                        ) { Text(stringResource(R.string.role_request)) }
-                    } else {
-                        Text(stringResource(R.string.role_unavailable), modifier = Modifier.padding(top = 8.dp))
+        Column(Modifier.animateContentSize().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                ShieldBadge(active = active, tint = contentColor)
+                Column(Modifier.weight(1f)) {
+                    val title = when {
+                        !roleHeld -> R.string.role_missing_title
+                        protectionOn -> R.string.status_active
+                        else -> R.string.status_paused
                     }
+                    Text(stringResource(title), style = MaterialTheme.typography.titleLarge)
+                    val subtitle = when {
+                        !roleHeld -> stringResource(R.string.role_missing_text)
+                        protectionOn -> stringResource(R.string.status_rule_count, ruleCount)
+                        else -> stringResource(R.string.status_paused_text)
+                    }
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
                 }
-                protectionOn -> {
-                    Text(stringResource(R.string.status_active), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.status_rule_count, ruleCount), modifier = Modifier.padding(top = 4.dp))
+            }
+            if (roleHeld) {
+                BlockedTodayStat(stoppedToday, Modifier.padding(top = 16.dp))
+            } else if (roleManager.isRoleAvailable(RoleManager.ROLE_CALL_SCREENING)) {
+                Button(
+                    onClick = { requestRole.launch(roleManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)) },
+                    modifier = Modifier.padding(top = 16.dp).fillMaxWidth(),
+                ) { Text(stringResource(R.string.role_request)) }
+            } else {
+                Text(stringResource(R.string.role_unavailable), modifier = Modifier.padding(top = 12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShieldBadge(active: Boolean, tint: Color) {
+    // Stops the pulse while the card is scrolled out of view.
+    var onScreen by remember { mutableStateOf(true) }
+    Box(
+        Modifier.size(84.dp).onGloballyPositioned { onScreen = it.boundsInWindow().height > 0f },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (active && onScreen) PulseRing(tint)
+        Box(
+            Modifier.size(64.dp).background(tint.copy(alpha = 0.14f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Crossfade(targetState = active, label = "shieldIcon") { on ->
+                Icon(
+                    if (on) SpamWallIcons.VerifiedUser else SpamWallIcons.Shield,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(36.dp),
+                )
+            }
+        }
+    }
+}
+
+/** A single circle that slowly grows and fades behind the shield while protection is active. */
+@Composable
+private fun PulseRing(color: Color) {
+    val transition = rememberInfiniteTransition(label = "pulse")
+    val progress = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Restart),
+        label = "pulseProgress",
+    )
+    // Read in the layer block so each frame only redraws, never recomposes.
+    Box(
+        Modifier
+            .size(64.dp)
+            .graphicsLayer {
+                val scale = 1f + 0.3f * progress.value
+                scaleX = scale
+                scaleY = scale
+                alpha = 0.35f * (1f - progress.value)
+            }
+            .background(color, CircleShape)
+    )
+}
+
+@Composable
+private fun BlockedTodayStat(count: Int, modifier: Modifier = Modifier) {
+    // Starts from zero so the number counts up whenever Home is shown.
+    var target by remember { mutableIntStateOf(0) }
+    LaunchedEffect(count) { target = count }
+    val shown by animateIntAsState(target, animationSpec = tween(900, easing = FastOutSlowInEasing), label = "blockedToday")
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(shown.toString(), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+        Text(pluralStringResource(R.plurals.home_stopped_today, count), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+private class QuickToggle(
+    val label: String,
+    val icon: ImageVector,
+    val checked: Boolean,
+    val summary: String? = null,
+    val enabled: Boolean = true,
+    val disabledState: String? = null,
+    val onChange: (Boolean) -> Unit,
+)
+
+@Composable
+private fun QuickToggles(settings: ScreeningSettings, update: ((ScreeningSettings) -> ScreeningSettings) -> Unit) {
+    val canVerify = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    val repeatMinutes = (Screener.REPEAT_WINDOW_MS / 60_000).toInt()
+    val toggles = listOf(
+        QuickToggle(
+            label = stringResource(R.string.setting_enabled),
+            icon = SpamWallIcons.Shield,
+            checked = settings.enabled,
+        ) { on -> update { it.copy(enabled = on) } },
+        QuickToggle(
+            label = stringResource(R.string.setting_block_hidden),
+            icon = Icons.Filled.Lock,
+            checked = settings.blockHidden,
+            summary = stringResource(R.string.setting_block_hidden_summary),
+        ) { on -> update { it.copy(blockHidden = on) } },
+        QuickToggle(
+            label = stringResource(R.string.setting_block_unverified),
+            icon = Icons.Filled.Warning,
+            checked = settings.blockUnverified && canVerify,
+            summary = stringResource(R.string.setting_block_unverified_summary),
+            enabled = canVerify,
+            disabledState = stringResource(R.string.setting_needs_android_11),
+        ) { on -> update { it.copy(blockUnverified = on) } },
+        QuickToggle(
+            label = stringResource(R.string.setting_allow_repeated),
+            icon = Icons.Filled.Refresh,
+            checked = settings.allowRepeated,
+            summary = pluralStringResource(R.plurals.setting_allow_repeated_summary, repeatMinutes, repeatMinutes),
+        ) { on -> update { it.copy(allowRepeated = on) } },
+    )
+    // The tiles are too small for the long explanations, so the last toggled one is explained below the grid.
+    var explained by rememberSaveable { mutableStateOf<Int?>(null) }
+
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        toggles.withIndex().chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEach { (index, toggle) ->
+                    ToggleTile(toggle, onToggled = { explained = index }, modifier = Modifier.weight(1f).fillMaxHeight())
                 }
-                else -> Text(stringResource(R.string.status_paused), style = MaterialTheme.typography.titleMedium)
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        AnimatedContent(
+            targetState = explained?.let { toggles[it].summary },
+            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false) },
+            label = "toggleSummary",
+        ) { summary ->
+            if (summary != null) {
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleTile(toggle: QuickToggle, onToggled: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, label = "tileScale")
+    val checked = toggle.checked
+    val container by animateColorAsState(if (checked) colors.primaryContainer else colors.surfaceContainerHigh, label = "tileContainer")
+    val content by animateColorAsState(if (checked) colors.onPrimaryContainer else colors.onSurface, label = "tileContent")
+    val iconContainer by animateColorAsState(if (checked) colors.primary else colors.surfaceContainerHighest, label = "tileIconContainer")
+    val iconContent by animateColorAsState(if (checked) colors.onPrimary else colors.onSurfaceVariant, label = "tileIconContent")
+
+    Surface(
+        modifier = modifier.graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            alpha = if (toggle.enabled) 1f else 0.6f
+        },
+        shape = MaterialTheme.shapes.medium,
+        color = container,
+        contentColor = content,
+    ) {
+        Column(
+            Modifier
+                .toggleable(
+                    value = checked,
+                    interactionSource = interactionSource,
+                    indication = ripple(),
+                    enabled = toggle.enabled,
+                    role = Role.Switch,
+                ) { on ->
+                    haptics.performHapticFeedback(if (on) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+                    toggle.onChange(on)
+                    onToggled()
+                }
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TintedIcon(toggle.icon, containerColor = iconContainer, contentColor = iconContent)
+            Column {
+                Text(toggle.label, style = MaterialTheme.typography.titleSmall)
+                val state = when {
+                    !toggle.enabled && toggle.disabledState != null -> toggle.disabledState
+                    checked -> stringResource(R.string.state_on)
+                    else -> stringResource(R.string.state_off)
+                }
+                Text(
+                    state,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (checked) content else colors.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
         }
     }
@@ -126,31 +381,79 @@ private fun NumberTester(model: MainViewModel) {
     val ruleSet by model.ruleSet.collectAsStateWithLifecycle()
     var number by rememberSaveable { mutableStateOf("") }
     var result by remember { mutableStateOf<Evaluation?>(null) }
+    // The last result stays in place while its panel collapses, so it can animate out.
+    var showResult by remember { mutableStateOf(false) }
 
     LaunchedEffect(number, settings, ruleSet) {
-        result = if (number.isBlank()) null else model.test(number)
+        if (number.isBlank()) {
+            showResult = false
+        } else {
+            result = model.test(number)
+            showResult = true
+        }
     }
 
-    Column(Modifier.padding(16.dp)) {
-        Text(stringResource(R.string.test_title), style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
-            value = number,
-            onValueChange = { number = it },
-            label = { Text(stringResource(R.string.test_hint)) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        )
-        result?.let { evaluation ->
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(stringResource(R.string.test_title), style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = number,
+                onValueChange = { number = it },
+                label = { Text(stringResource(R.string.test_hint)) },
+                singleLine = true,
+                shape = MaterialTheme.shapes.small,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+            AnimatedVisibility(
+                visible = showResult,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                result?.let { evaluation -> TestResult(evaluation) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TestResult(evaluation: Evaluation) {
+    Column(Modifier.padding(top = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            ActionPill(evaluation.verdict.action, strong = true)
             evaluation.number?.let {
                 Text(
                     stringResource(R.string.test_read_as, it.display),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            Text(verdictText(evaluation.verdict), modifier = Modifier.padding(top = 4.dp))
+        }
+        Text(verdictText(evaluation.verdict), modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+@Composable
+private fun RecentlyBlocked(events: List<CallEvent>, onShowHistory: () -> Unit) {
+    if (events.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.home_recent_title),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+        )
+        TextButton(onClick = onShowHistory) { Text(stringResource(R.string.home_see_all)) }
+    }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        events.forEach { event ->
+            key(event.id) { CallEventCard(event, onClick = onShowHistory) }
         }
     }
 }
