@@ -153,6 +153,36 @@ class ScreeningPolicyTest {
     }
 
     @Test
+    fun `unknown callers are silenced or blocked only when the screening service knows they are not contacts`() {
+        val stranger = NormalizedNumber("14155550100", true)
+        val silence = ScreeningSettings(unknownCallers = RuleAction.SILENCE)
+        val block = ScreeningSettings(unknownCallers = RuleAction.BLOCK)
+
+        assertEquals(RuleAction.ALLOW, decide(Incoming(stranger, notInContacts = true)).action)
+        assertEquals(Verdict(RuleAction.SILENCE, VerdictReason.UNKNOWN), decide(Incoming(stranger, notInContacts = true), silence))
+        assertEquals(Verdict(RuleAction.BLOCK, VerdictReason.UNKNOWN), decide(Incoming(null, notInContacts = true), block))
+        // A connected app's check may be about a contact.
+        assertEquals(RuleAction.ALLOW, decide(Incoming(stranger), block).action)
+        assertEquals(RuleAction.ALLOW, decide(Incoming(stranger, Channel.MESSAGE, notInContacts = true), block).action)
+    }
+
+    @Test
+    fun `unknown callers setting acts like a catch-all rule`() {
+        val scoped = RuleSets.compile(listOf(
+            RuleSpec(1, "92*", RuleAction.SILENCE),
+            RuleSpec(2, "+92 300 1234567", RuleAction.ALLOW),
+        ))
+        val block = ScreeningSettings(unknownCallers = RuleAction.BLOCK, allowRepeated = true)
+        val silence = ScreeningSettings(unknownCallers = RuleAction.SILENCE, blockHidden = true)
+
+        assertEquals(RuleAction.ALLOW, decide(Incoming(friend, notInContacts = true), block, scoped).action)
+        assertEquals(VerdictReason.UNKNOWN, decide(Incoming(scammer, notInContacts = true), block, scoped).reason)
+        assertEquals(VerdictReason.RULE, decide(Incoming(scammer, notInContacts = true), silence, scoped).reason)
+        assertEquals(VerdictReason.HIDDEN, decide(Incoming(null, notInContacts = true), silence, scoped).reason)
+        assertEquals(VerdictReason.REPEATED, decide(Incoming(scammer, calledRecently = true, notInContacts = true), block, scoped).reason)
+    }
+
+    @Test
     fun `messages use their own rules and ignore call-only switches`() {
         val scoped = RuleSets.compile(listOf(
             RuleSpec(1, "92*", RuleAction.BLOCK, scope = RuleScope.CALLS),

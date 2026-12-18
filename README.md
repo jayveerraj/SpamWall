@@ -26,6 +26,8 @@ messaging and dialer apps you connect to it use its rules for messages too (see
   background (only when changed, using ETags), checked offline.
 - **Contacts always ring**: Android never sends calls from your contacts to a screening app
   that doesn't read contacts, and SpamWall doesn't ask for that permission.
+- **Unknown callers**: one tap on Home switches calls from numbers not in your contacts between
+  *Off*, *Silence* and *Block*, like a `*` rule. Allow rules still ring.
 - **Optional switches**: block hidden numbers, block spoofed caller IDs (STIR/SHAKEN,
   Android 11+), let a blocked number ring if it calls again within 5 minutes (emergencies).
   These switches apply to calls only.

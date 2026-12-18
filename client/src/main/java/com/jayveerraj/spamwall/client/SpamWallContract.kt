@@ -72,7 +72,7 @@ object SpamWallContract {
     /** `"block"`, `"silence"` or `"allow"`. */
     const val EXTRA_ACTION = "action"
 
-    /** Why: `"rule"`, `"no_match"`, `"disabled"`, `"hidden"`, `"unverified"`, `"repeated"` or `"reported"`. */
+    /** Why: `"rule"`, `"no_match"`, `"disabled"`, `"hidden"`, `"unverified"`, `"repeated"`, `"reported"` or `"unknown"` (history only: the caller wasn't a contact). */
     const val EXTRA_REASON = "reason"
 
     /** Rule note, or pattern if it has none; for [METHOD_LOG] and [METHOD_ADD_RULE], a short note. */

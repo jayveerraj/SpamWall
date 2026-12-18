@@ -37,6 +37,7 @@ class Screener(
     /**
      * With [ignoreRecentMs], calls recorded that recently don't count as earlier calls: a connected
      * dialer checking a call SpamWall's screening service just recorded must not see it as repeated.
+     * [notInContacts]: the caller is known not to be a contact (see [Incoming.notInContacts]).
      */
     suspend fun evaluate(
         channel: Channel,
@@ -44,6 +45,7 @@ class Screener(
         verificationFailed: Boolean = false,
         checkRepeats: Boolean = true,
         ignoreRecentMs: Long = 0,
+        notInContacts: Boolean = false,
     ): Evaluation {
         val current = settings.state.value
         val incoming = when (channel) {
@@ -52,7 +54,13 @@ class Screener(
                 val now = System.currentTimeMillis()
                 val calledRecently = checkRepeats && current.allowRepeated && number != null &&
                     db.history().countCallsBetween(number.digits, now - REPEAT_WINDOW_MS, now - ignoreRecentMs) > 0
-                Incoming(number, Channel.CALL, verificationFailed = verificationFailed, calledRecently = calledRecently)
+                Incoming(
+                    number,
+                    Channel.CALL,
+                    verificationFailed = verificationFailed,
+                    calledRecently = calledRecently,
+                    notInContacts = notInContacts,
+                )
             }
             Channel.MESSAGE -> Incoming.message(raw, ::toE164)
         }

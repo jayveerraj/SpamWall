@@ -105,7 +105,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disconnect(app: ConnectedApp) = viewModelScope.launch { graph.connections.revoke(app.packageName) }
 
-    suspend fun test(channel: Channel, address: String): Evaluation = graph.screener.evaluate(channel, address, checkRepeats = false)
+    /** Screens [address] as the screening service would; it only ever sees callers outside the contacts. */
+    suspend fun test(channel: Channel, address: String): Evaluation =
+        graph.screener.evaluate(channel, address, checkRepeats = false, notInContacts = true)
 
     /** ISO code of the country the phone is in, used as the default country of new rules. */
     fun homeCountryIso(): String? = graph.screener.countryIso()

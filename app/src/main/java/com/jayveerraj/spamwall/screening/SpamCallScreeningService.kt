@@ -41,7 +41,9 @@ class SpamCallScreeningService : CallScreeningService() {
         }
         graph.appScope.launch {
             val evaluation = withTimeoutOrNull(DECISION_TIMEOUT_MS) {
-                runCatching { graph.screener.evaluate(Channel.CALL, details.callerNumber(), details.verificationFailed()) }.getOrNull()
+                runCatching {
+                    graph.screener.evaluate(Channel.CALL, details.callerNumber(), details.verificationFailed(), notInContacts = true)
+                }.getOrNull()
             }
             answer(evaluation?.verdict?.action ?: RuleAction.ALLOW)
             fallback.cancel()

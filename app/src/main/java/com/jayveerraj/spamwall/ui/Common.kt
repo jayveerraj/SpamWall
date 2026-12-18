@@ -85,6 +85,9 @@ fun verdictText(verdict: Verdict, reporter: String? = null): String = when (verd
     VerdictReason.HIDDEN -> stringResource(R.string.verdict_hidden)
     VerdictReason.UNVERIFIED -> stringResource(R.string.verdict_unverified)
     VerdictReason.REPEATED -> stringResource(R.string.verdict_repeated)
+    VerdictReason.UNKNOWN -> stringResource(
+        if (verdict.action == RuleAction.BLOCK) R.string.verdict_unknown_blocked else R.string.verdict_unknown_silenced
+    )
     VerdictReason.RULE, VerdictReason.REPORTED -> {
         val name = if (verdict.reason == VerdictReason.REPORTED) {
             val app = reporter ?: stringResource(R.string.unknown_app)

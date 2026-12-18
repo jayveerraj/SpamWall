@@ -2,6 +2,7 @@ package com.jayveerraj.spamwall.data
 
 import android.content.Context
 import androidx.core.content.edit
+import com.jayveerraj.spamwall.rules.RuleAction
 import com.jayveerraj.spamwall.rules.ScreeningSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +22,7 @@ class SettingsStore(context: Context) {
             putBoolean(BLOCK_HIDDEN, new.blockHidden)
             putBoolean(BLOCK_UNVERIFIED, new.blockUnverified)
             putBoolean(ALLOW_REPEATED, new.allowRepeated)
+            putString(UNKNOWN_CALLERS, new.unknownCallers.name)
         }
         _state.value = new
     }
@@ -32,6 +34,7 @@ class SettingsStore(context: Context) {
             blockHidden = prefs.getBoolean(BLOCK_HIDDEN, defaults.blockHidden),
             blockUnverified = prefs.getBoolean(BLOCK_UNVERIFIED, defaults.blockUnverified),
             allowRepeated = prefs.getBoolean(ALLOW_REPEATED, defaults.allowRepeated),
+            unknownCallers = prefs.getString(UNKNOWN_CALLERS, null)?.let(RuleAction::parse) ?: defaults.unknownCallers,
         )
     }
 
@@ -40,5 +43,6 @@ class SettingsStore(context: Context) {
         const val BLOCK_HIDDEN = "block_hidden"
         const val BLOCK_UNVERIFIED = "block_unverified"
         const val ALLOW_REPEATED = "allow_repeated"
+        const val UNKNOWN_CALLERS = "unknown_callers"
     }
 }

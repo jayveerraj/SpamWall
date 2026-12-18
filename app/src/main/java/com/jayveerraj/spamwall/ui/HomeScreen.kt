@@ -44,6 +44,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -266,8 +267,17 @@ private class QuickToggle(
     val summary: String? = null,
     val enabled: Boolean = true,
     val disabledState: String? = null,
+    /** Shown instead of On / Off, for a tile with more than two states. */
+    val state: String? = null,
     val onChange: (Boolean) -> Unit,
 )
+
+/** Off (ring), then silence, then block, then off again. */
+private fun RuleAction.nextUnknownCallersAction(): RuleAction = when (this) {
+    RuleAction.ALLOW -> RuleAction.SILENCE
+    RuleAction.SILENCE -> RuleAction.BLOCK
+    RuleAction.BLOCK -> RuleAction.ALLOW
+}
 
 @Composable
 private fun QuickToggles(settings: ScreeningSettings, update: ((ScreeningSettings) -> ScreeningSettings) -> Unit) {
@@ -279,6 +289,13 @@ private fun QuickToggles(settings: ScreeningSettings, update: ((ScreeningSetting
             icon = SpamWallIcons.Shield,
             checked = settings.enabled,
         ) { on -> update { it.copy(enabled = on) } },
+        QuickToggle(
+            label = stringResource(R.string.setting_unknown_callers),
+            icon = if (settings.unknownCallers == RuleAction.ALLOW) Icons.Filled.Person else actionStyle(settings.unknownCallers).icon,
+            checked = settings.unknownCallers != RuleAction.ALLOW,
+            summary = stringResource(R.string.setting_unknown_callers_summary),
+            state = if (settings.unknownCallers == RuleAction.ALLOW) null else actionLabel(settings.unknownCallers),
+        ) { update { it.copy(unknownCallers = it.unknownCallers.nextUnknownCallersAction()) } },
         QuickToggle(
             label = stringResource(R.string.setting_block_hidden),
             icon = Icons.Filled.Lock,
@@ -373,6 +390,7 @@ private fun ToggleTile(toggle: QuickToggle, onToggled: () -> Unit, modifier: Mod
                 Text(toggle.label, style = MaterialTheme.typography.titleSmall)
                 val state = when {
                     !toggle.enabled && toggle.disabledState != null -> toggle.disabledState
+                    toggle.state != null -> toggle.state
                     checked -> stringResource(R.string.state_on)
                     else -> stringResource(R.string.state_off)
                 }
