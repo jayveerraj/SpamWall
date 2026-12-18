@@ -68,10 +68,39 @@
     <!-- Rules -->
     <string name="rules_title">My rules</string>
     <string name="rules_empty_title">No rules yet</string>
-    <string name="rules_empty">Tap + to block a number, a whole series like +91 140*, or a country like +92*.</string>
+    <string name="rules_empty">Tap + to block a number, every number starting with some digits (like the 140 telemarketing series), or a whole country.</string>
     <string name="rule_add">Add rule</string>
     <string name="rule_edit">Edit rule</string>
-    <string name="rule_pattern">Number or pattern</string>
+    <string name="rule_kind_title">What should this rule match?</string>
+    <string name="rule_kind_number">One number</string>
+    <string name="rule_kind_starts">Starts with</string>
+    <string name="rule_kind_ends">Ends with</string>
+    <string name="rule_kind_contains">Contains</string>
+    <string name="rule_kind_country">Whole country</string>
+    <string name="rule_kind_advanced">Advanced</string>
+    <string name="rule_country">Country</string>
+    <string name="rule_country_search">Search by name or code</string>
+    <string name="rule_digits_number">Phone number</string>
+    <string name="rule_digits_number_help">As you would dial it. Start with + for a number from another country.</string>
+    <string name="rule_digits_starts">First digits</string>
+    <string name="rule_digits_starts_help">The digits after the country code, e.g. 140</string>
+    <string name="rule_digits_ends">Last digits</string>
+    <string name="rule_digits_ends_help">Matches numbers from any country</string>
+    <string name="rule_digits_contains">Digits</string>
+    <string name="rule_digits_contains_help">Anywhere in the number, from any country</string>
+    <string name="rule_problem_not_digits">Use digits only</string>
+    <string name="rule_preview_number">Matches only %1$s</string>
+    <string name="rule_preview_starts">Matches every number starting with %1$s</string>
+    <string name="rule_preview_ends">Matches every number ending with %1$s, from any country</string>
+    <string name="rule_preview_contains">Matches every number with %1$s anywhere in it, country code included</string>
+    <string name="rule_preview_country">Matches every number from %1$s (+%2$s)</string>
+    <string name="rule_warning_home">This is your own country: only calls from your contacts would still ring.</string>
+    <string name="rule_warning_few_digits">So few digits match a large share of all numbers.</string>
+    <string name="rule_summary_starts">Starts with %1$s</string>
+    <string name="rule_summary_ends">Ends with %1$s</string>
+    <string name="rule_summary_contains">Contains %1$s</string>
+    <string name="rule_summary_country">All of %1$s (+%2$s)</string>
+    <string name="rule_pattern">Pattern</string>
     <string name="rule_pattern_help">Include the country code. * = any digits, ? = one digit, /regex/ for advanced patterns.</string>
     <string name="rule_label">Note (optional)</string>
 

@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +20,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -28,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,12 +54,19 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jayveerraj.spamwall.R
 import com.jayveerraj.spamwall.data.Rule
+import com.jayveerraj.spamwall.rules.Countries
+import com.jayveerraj.spamwall.rules.Country
+import com.jayveerraj.spamwall.rules.DraftProblem
 import com.jayveerraj.spamwall.rules.NumberPattern
 import com.jayveerraj.spamwall.rules.RuleAction
+import com.jayveerraj.spamwall.rules.RuleDraft
+import com.jayveerraj.spamwall.rules.RuleKind
+import java.util.Locale
 
 @Composable
 fun RulesScreen(model: MainViewModel, modifier: Modifier = Modifier) {
     val rules by model.ownRules.collectAsStateWithLifecycle()
+    val homeIso = remember { model.homeCountryIso() }
     var editing by remember { mutableStateOf<Rule?>(null) }
     var adding by remember { mutableStateOf(false) }
 
@@ -74,6 +90,7 @@ fun RulesScreen(model: MainViewModel, modifier: Modifier = Modifier) {
             items(rules, key = { it.id }) { rule ->
                 RuleCard(
                     rule = rule,
+                    homeIso = homeIso,
                     onClick = { editing = rule },
                     onEnabledChange = { model.saveRule(rule.copy(enabled = it)) },
                     modifier = Modifier.animateItem().padding(horizontal = 16.dp),
@@ -89,6 +106,7 @@ fun RulesScreen(model: MainViewModel, modifier: Modifier = Modifier) {
     if (adding || editing != null) {
         RuleDialog(
             initial = editing,
+            homeIso = homeIso,
             onSave = {
                 model.saveRule(it)
                 adding = false
@@ -109,17 +127,24 @@ fun RulesScreen(model: MainViewModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RuleCard(rule: Rule, onClick: () -> Unit, onEnabledChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+private fun RuleCard(
+    rule: Rule,
+    homeIso: String?,
+    onClick: () -> Unit,
+    onEnabledChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val style = actionStyle(rule.action)
     val colors = MaterialTheme.colorScheme
     val iconContainer by animateColorAsState(if (rule.enabled) style.container else colors.surfaceContainerHighest, label = "ruleIconContainer")
     val iconContent by animateColorAsState(if (rule.enabled) style.content else colors.onSurfaceVariant, label = "ruleIconContent")
+    val summary = ruleSummary(rule.pattern, homeIso)
     ElevatedCard(modifier.fillMaxWidth()) {
         ListItem(
-            headlineContent = { Text(rule.label.ifBlank { rule.pattern }) },
+            headlineContent = { Text(rule.label.ifBlank { summary }) },
             supportingContent = {
-                val pattern = if (rule.label.isBlank()) "" else "${rule.pattern} · "
-                Text(pattern + actionLabel(rule.action))
+                val what = if (rule.label.isBlank()) "" else "$summary · "
+                Text(what + actionLabel(rule.action))
             },
             leadingContent = { TintedIcon(style.icon, iconContainer, iconContent) },
             trailingContent = { Switch(checked = rule.enabled, onCheckedChange = onEnabledChange) },
@@ -129,13 +154,63 @@ private fun RuleCard(rule: Rule, onClick: () -> Unit, onEnabledChange: (Boolean)
     }
 }
 
+/** A rule's pattern in words, e.g. "Starts with +91 140"; patterns the editor can't express are shown as written. */
 @Composable
-private fun RuleDialog(initial: Rule?, onSave: (Rule) -> Unit, onDelete: (() -> Unit)?, onDismiss: () -> Unit) {
-    var pattern by remember { mutableStateOf(initial?.pattern.orEmpty()) }
+private fun ruleSummary(pattern: String, homeIso: String?): String {
+    val draft = remember(pattern, homeIso) { RuleDraft.fromPattern(pattern, homeIso) }
+    val shown = draft.shown() ?: return pattern
+    return when (draft.kind) {
+        RuleKind.NUMBER -> shown
+        RuleKind.STARTS_WITH -> stringResource(R.string.rule_summary_starts, shown)
+        RuleKind.ENDS_WITH -> stringResource(R.string.rule_summary_ends, shown)
+        RuleKind.CONTAINS -> stringResource(R.string.rule_summary_contains, shown)
+        RuleKind.COUNTRY -> stringResource(R.string.rule_summary_country, countryNames(draft.country!!), draft.country.code)
+        RuleKind.ADVANCED -> pattern
+    }
+}
+
+/** The country's name, followed by those sharing its calling code: "Russia, Kazakhstan". */
+private fun countryNames(country: Country): String =
+    (listOf(country) + Countries.sharingCode(country)).joinToString(", ") { countryName(it) }
+
+private fun countryName(country: Country): String = Locale.Builder().setRegion(country.iso).build().displayCountry
+
+private fun flag(iso: String): String = iso.uppercase(Locale.ROOT).map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("")
+
+private fun countryLabel(country: Country): String = "${flag(country.iso)} ${countryName(country)} (+${country.code})"
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RuleDialog(
+    initial: Rule?,
+    homeIso: String?,
+    onSave: (Rule) -> Unit,
+    onDelete: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val home = remember(homeIso) { Countries.byIso(homeIso) }
+    val start = remember { initial?.let { RuleDraft.fromPattern(it.pattern, homeIso) } ?: RuleDraft(RuleKind.NUMBER, home) }
+    val startsAdvanced = start.kind == RuleKind.ADVANCED
+    var kind by remember { mutableStateOf(start.kind) }
+    var country by remember { mutableStateOf(start.country ?: home) }
+    var digits by remember { mutableStateOf(if (startsAdvanced) "" else start.input) }
+    var advanced by remember { mutableStateOf(if (startsAdvanced) start.input else "") }
     var action by remember { mutableStateOf(initial?.action ?: RuleAction.BLOCK) }
     var label by remember { mutableStateOf(initial?.label.orEmpty()) }
-    val error = remember(pattern) {
-        if (pattern.isBlank()) null else runCatching { NumberPattern.parse(pattern) }.exceptionOrNull()?.message
+
+    val draft = RuleDraft(
+        kind = kind,
+        country = country,
+        input = when (kind) {
+            RuleKind.ADVANCED -> advanced
+            RuleKind.COUNTRY -> ""
+            else -> digits
+        },
+    )
+    val unchanged = remember { draft }
+    val problem = draft.problem
+    val advancedError = remember(advanced) {
+        if (advanced.isBlank()) null else runCatching { NumberPattern.parse(advanced) }.exceptionOrNull()?.message
     }
 
     AlertDialog(
@@ -143,16 +218,63 @@ private fun RuleDialog(initial: Rule?, onSave: (Rule) -> Unit, onDelete: (() -> 
         title = { Text(stringResource(if (initial == null) R.string.rule_add else R.string.rule_edit)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(
-                    value = pattern,
-                    onValueChange = { pattern = it },
-                    label = { Text(stringResource(R.string.rule_pattern)) },
-                    isError = error != null,
-                    supportingText = { Text(error ?: stringResource(R.string.rule_pattern_help)) },
-                    // Not the phone keypad: regex rules need '/', '\' and letters.
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Text(stringResource(R.string.rule_kind_title), style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                ) {
+                    RuleKind.entries.forEach { option ->
+                        FilterChip(
+                            selected = kind == option,
+                            onClick = {
+                                if (option == RuleKind.ADVANCED && advanced.isBlank()) advanced = draft.toPattern().orEmpty()
+                                kind = option
+                            },
+                            label = { Text(kindLabel(option)) },
+                        )
+                    }
+                }
+
+                if (draft.usesCountry) {
+                    CountryField(
+                        country = country,
+                        home = home,
+                        onChange = { country = it },
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    )
+                }
+                if (draft.usesDigits) {
+                    OutlinedTextField(
+                        value = digits,
+                        onValueChange = { digits = it },
+                        label = { Text(digitsLabel(kind)) },
+                        isError = problem == DraftProblem.NOT_DIGITS,
+                        supportingText = {
+                            Text(
+                                if (problem == DraftProblem.NOT_DIGITS) stringResource(R.string.rule_problem_not_digits)
+                                else digitsHelp(kind)
+                            )
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, autoCorrectEnabled = false),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (kind == RuleKind.ADVANCED) {
+                    OutlinedTextField(
+                        value = advanced,
+                        onValueChange = { advanced = it },
+                        label = { Text(stringResource(R.string.rule_pattern)) },
+                        isError = advancedError != null,
+                        supportingText = { Text(advancedError ?: stringResource(R.string.rule_pattern_help)) },
+                        // Not the phone keypad: regex rules need '/', '\' and letters.
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else if (problem == null) {
+                    RulePreview(draft, home, action)
+                }
+
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     RuleAction.entries.forEachIndexed { index, option ->
                         SegmentedButton(
@@ -184,8 +306,10 @@ private fun RuleDialog(initial: Rule?, onSave: (Rule) -> Unit, onDelete: (() -> 
         },
         confirmButton = {
             TextButton(
-                enabled = pattern.isNotBlank() && error == null,
+                enabled = problem == null,
                 onClick = {
+                    // Untouched rules keep their pattern exactly as written, even if the editor would format it differently.
+                    val pattern = if (initial != null && draft == unchanged) initial.pattern else draft.toPattern() ?: return@TextButton
                     val base = initial ?: Rule(pattern = "", action = action)
                     onSave(base.copy(pattern = pattern.trim(), action = action, label = label.trim()))
                 },
@@ -200,3 +324,120 @@ private fun RuleDialog(initial: Rule?, onSave: (Rule) -> Unit, onDelete: (() -> 
         },
     )
 }
+
+/** What the rule will match, in a sentence, plus a warning when it is broader than people may expect. */
+@Composable
+private fun RulePreview(draft: RuleDraft, home: Country?, action: RuleAction) {
+    val shown = draft.shown() ?: return
+    val text = when (draft.kind) {
+        RuleKind.NUMBER -> stringResource(R.string.rule_preview_number, shown)
+        RuleKind.STARTS_WITH -> stringResource(R.string.rule_preview_starts, shown)
+        RuleKind.ENDS_WITH -> stringResource(R.string.rule_preview_ends, shown)
+        RuleKind.CONTAINS -> stringResource(R.string.rule_preview_contains, shown)
+        RuleKind.COUNTRY -> stringResource(R.string.rule_preview_country, countryNames(draft.country!!), draft.country.code)
+        RuleKind.ADVANCED -> return
+    }
+    val restrictive = action != RuleAction.ALLOW
+    val warning = when {
+        !restrictive -> null
+        draft.kind == RuleKind.COUNTRY && home != null && draft.country?.code == home.code -> stringResource(R.string.rule_warning_home)
+        (draft.kind == RuleKind.ENDS_WITH || draft.kind == RuleKind.CONTAINS) && shown.length < MIN_LOOSE_DIGITS ->
+            stringResource(R.string.rule_warning_few_digits)
+        else -> null
+    }
+    Surface(
+        color = if (warning == null) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(text, style = MaterialTheme.typography.bodyMedium)
+            if (warning != null) {
+                Text(warning, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+/** Fewer digits than this at the end of or anywhere in a number match a large share of all calls. */
+private const val MIN_LOOSE_DIGITS = 3
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CountryField(country: Country?, home: Country?, onChange: (Country) -> Unit, modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val choices = remember(home) {
+        val sorted = Countries.all.map { it to countryLabel(it) }.sortedBy { countryName(it.first) }
+        // The phone's own country first: it is the one people pick most.
+        sorted.sortedByDescending { it.first == home }
+    }
+    val matches = remember(query, choices) {
+        val text = query.trim()
+        val code = text.trimStart('+')
+        if (text.isEmpty()) choices
+        else choices.filter { (c, _) -> countryName(c).contains(text, ignoreCase = true) || (code.isNotEmpty() && c.code.startsWith(code)) }
+    }
+    fun close() {
+        expanded = false
+        query = ""
+    }
+
+    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (it) expanded = true else close() }, modifier = modifier) {
+        OutlinedTextField(
+            value = if (expanded) query else country?.let(::countryLabel).orEmpty(),
+            onValueChange = {
+                query = it
+                expanded = true
+            },
+            label = { Text(stringResource(R.string.rule_country)) },
+            placeholder = { Text(stringResource(R.string.rule_country_search)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+            singleLine = true,
+            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable).fillMaxWidth(),
+        )
+        ExposedDropdownMenu(expanded = expanded, onDismissRequest = ::close) {
+            matches.forEach { (c, text) ->
+                DropdownMenuItem(
+                    text = { Text(text) },
+                    onClick = {
+                        onChange(c)
+                        close()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun kindLabel(kind: RuleKind): String = stringResource(
+    when (kind) {
+        RuleKind.NUMBER -> R.string.rule_kind_number
+        RuleKind.STARTS_WITH -> R.string.rule_kind_starts
+        RuleKind.ENDS_WITH -> R.string.rule_kind_ends
+        RuleKind.CONTAINS -> R.string.rule_kind_contains
+        RuleKind.COUNTRY -> R.string.rule_kind_country
+        RuleKind.ADVANCED -> R.string.rule_kind_advanced
+    }
+)
+
+@Composable
+private fun digitsLabel(kind: RuleKind): String = stringResource(
+    when (kind) {
+        RuleKind.STARTS_WITH -> R.string.rule_digits_starts
+        RuleKind.ENDS_WITH -> R.string.rule_digits_ends
+        RuleKind.CONTAINS -> R.string.rule_digits_contains
+        else -> R.string.rule_digits_number
+    }
+)
+
+@Composable
+private fun digitsHelp(kind: RuleKind): String = stringResource(
+    when (kind) {
+        RuleKind.STARTS_WITH -> R.string.rule_digits_starts_help
+        RuleKind.ENDS_WITH -> R.string.rule_digits_ends_help
+        RuleKind.CONTAINS -> R.string.rule_digits_contains_help
+        else -> R.string.rule_digits_number_help
+    }
+)

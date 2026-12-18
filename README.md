@@ -10,7 +10,9 @@ Phone, Samsung...) as Android's **Caller ID & spam app**.
 
 ## Features
 
-- **Rules by pattern**: an exact number, a prefix, a series with wildcards, or a regular expression.
+- **Rules without syntax**: pick *One number*, *Starts with*, *Ends with*, *Contains* or *Whole
+  country*, type the digits, and see what the rule will match before saving. *Advanced* takes a
+  pattern with wildcards or a regular expression.
 - **Three actions**: *Block* (rejected, the phone never rings), *Silence* (shows on screen
   without ringing), *Allow* (always rings, overrides everything else).
 - **Subscribed lists**: CSV or plain-text lists from any https address, refreshed daily in the
@@ -27,6 +29,9 @@ Requires Android 10 or newer. Only permission: internet, used solely to download
 subscribe to.
 
 ## Rule syntax
+
+The rule editor writes these patterns for you; you only need the syntax for rule lists and the
+editor's *Advanced* option.
 
 Numbers are matched in international form, so always include the country code.
 Spaces, dashes, dots, brackets and `+` are ignored.

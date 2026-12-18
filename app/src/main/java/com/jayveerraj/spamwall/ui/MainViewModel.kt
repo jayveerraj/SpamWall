@@ -63,4 +63,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clearHistory() = viewModelScope.launch { db.history().clear() }
 
     suspend fun test(number: String): Evaluation = graph.screener.evaluate(number, checkRepeats = false)
+
+    /** ISO code of the country the phone is in, used as the default country of new rules. */
+    fun homeCountryIso(): String? = graph.screener.countryIso()
 }

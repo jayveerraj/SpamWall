@@ -58,7 +58,7 @@ class Screener(
     }
 
     /** Country used to read national numbers: the network's, then the SIM's, then the phone's locale. */
-    private fun countryIso(): String? {
+    fun countryIso(): String? {
         val telephony = context.getSystemService(TelephonyManager::class.java)
         return listOf(telephony?.networkCountryIso, telephony?.simCountryIso, Locale.getDefault().country)
             .firstOrNull { !it.isNullOrBlank() }

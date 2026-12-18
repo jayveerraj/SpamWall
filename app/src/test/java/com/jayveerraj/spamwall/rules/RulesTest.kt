@@ -194,3 +194,63 @@ class RuleListParserTest {
         assertEquals(listOf("a\"b", "c"), RuleListParser.splitCsvLine("\"a\"\"b\",c"))
     }
 }
+
+class RuleDraftTest {
+    private val india = Countries.byIso("IN")
+
+    private fun pattern(kind: RuleKind, input: String, country: Country? = india) = RuleDraft(kind, country, input).toPattern()
+
+    @Test
+    fun `simple kinds build patterns that match as described`() {
+        assertEquals("+91 9876543210", pattern(RuleKind.NUMBER, "098765 43210"))
+        assertEquals("+91 140*", pattern(RuleKind.STARTS_WITH, "140"))
+        assertEquals("*000", pattern(RuleKind.ENDS_WITH, "000"))
+        assertEquals("*5555*", pattern(RuleKind.CONTAINS, "55-55"))
+        assertEquals("+92*", pattern(RuleKind.COUNTRY, "", Countries.byIso("PK")))
+
+        assertTrue(NumberPattern.parse(pattern(RuleKind.STARTS_WITH, "140")!!).matches("911401234567"))
+        assertTrue(NumberPattern.parse(pattern(RuleKind.ENDS_WITH, "000")!!).matches("919876540000"))
+        assertTrue(NumberPattern.parse(pattern(RuleKind.CONTAINS, "5555")!!).matches("919855551234"))
+        assertFalse(NumberPattern.parse(pattern(RuleKind.CONTAINS, "5555")!!).matches("919876543210"))
+    }
+
+    @Test
+    fun `typed international numbers ignore the chosen country`() {
+        assertEquals("+44 2079460000", pattern(RuleKind.NUMBER, "+44 20 7946 0000"))
+        assertEquals("+92 300*", pattern(RuleKind.STARTS_WITH, "0092 300"))
+    }
+
+    @Test
+    fun `trunk prefixes are dropped only where they are not part of the number`() {
+        assertEquals("+39 0612345678", pattern(RuleKind.NUMBER, "06 1234 5678", Countries.byIso("IT")))
+        assertEquals("+1 4155550100", pattern(RuleKind.NUMBER, "1 415 555 0100", Countries.byIso("US")))
+    }
+
+    @Test
+    fun `incomplete drafts report what is missing`() {
+        assertEquals(DraftProblem.NOT_DIGITS, RuleDraft(RuleKind.NUMBER, india, "98765x").problem)
+        assertEquals(DraftProblem.NO_DIGITS, RuleDraft(RuleKind.STARTS_WITH, india, "0").problem)
+        assertEquals(DraftProblem.NO_COUNTRY, RuleDraft(RuleKind.COUNTRY, null).problem)
+        assertEquals(DraftProblem.INVALID_PATTERN, RuleDraft(RuleKind.ADVANCED, input = "/[/").problem)
+        assertNull(RuleDraft(RuleKind.ADVANCED, input = "/[/").toPattern())
+    }
+
+    @Test
+    fun `saved patterns open in the simplest form that keeps them`() {
+        assertEquals(RuleDraft(RuleKind.STARTS_WITH, india, "140"), RuleDraft.fromPattern("+91 140*"))
+        assertEquals(RuleDraft(RuleKind.NUMBER, india, "9876543210"), RuleDraft.fromPattern("+91 98765 43210"))
+        assertEquals(RuleDraft(RuleKind.COUNTRY, Countries.byIso("PK")), RuleDraft.fromPattern("92*"))
+        assertEquals(RuleDraft(RuleKind.ENDS_WITH, india, "000"), RuleDraft.fromPattern("*000", "IN"))
+        assertEquals(RuleDraft(RuleKind.CONTAINS, null, "5555"), RuleDraft.fromPattern("*5555*"))
+        for (advanced in listOf("/^92/", "*", "+91 98765 432??", "+91 98*000", "+91 0123", "+91*0")) {
+            assertEquals(advanced, RuleKind.ADVANCED, RuleDraft.fromPattern(advanced).kind)
+        }
+    }
+
+    @Test
+    fun `shared calling codes prefer the home country and name the others`() {
+        assertEquals("CA", RuleDraft.fromPattern("+1*", "CA").country?.iso)
+        assertEquals("US", RuleDraft.fromPattern("+1*", "IN").country?.iso)
+        assertEquals(listOf("KZ"), Countries.sharingCode(Countries.byIso("RU")!!).map { it.iso })
+    }
+}
