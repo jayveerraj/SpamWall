@@ -36,10 +36,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.jayveerraj.spamwall.R
+import com.jayveerraj.spamwall.rules.MessageType
 import com.jayveerraj.spamwall.rules.RuleAction
 import com.jayveerraj.spamwall.rules.RuleSpec
 import com.jayveerraj.spamwall.rules.Verdict
 import com.jayveerraj.spamwall.rules.VerdictReason
+import java.util.Locale
 
 @Composable
 fun actionLabel(action: RuleAction): String = stringResource(
@@ -49,6 +51,21 @@ fun actionLabel(action: RuleAction): String = stringResource(
         RuleAction.ALLOW -> R.string.action_allow
     }
 )
+
+/** "Promotional"; null is any type. */
+@Composable
+fun messageTypeLabel(type: MessageType?): String = stringResource(
+    when (type) {
+        null -> R.string.message_type_any
+        MessageType.PROMOTIONAL -> R.string.message_type_promotional
+        MessageType.SERVICE -> R.string.message_type_service
+        MessageType.TRANSACTIONAL -> R.string.message_type_transactional
+        MessageType.GOVERNMENT -> R.string.message_type_government
+    }
+)
+
+/** A label written for the start of a sentence, lowered to use it in the middle of one. */
+fun String.inSentence(): String = lowercase(Locale.getDefault())
 
 @Composable
 private fun ruleName(rule: RuleSpec): String {

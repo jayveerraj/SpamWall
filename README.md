@@ -15,6 +15,10 @@ messaging and dialer apps you connect to it use its rules for messages too (see
 - **Rules without syntax**: pick *One number*, *Starts with*, *Ends with*, *Contains*, *Whole
   country* or *Sender name*, type the digits or name, and see what the rule will match before
   saving. *Advanced* takes a pattern with wildcards or a regular expression.
+- **Indian SMS senders made simple**: type a business name such as `HDFCBK` and pick a message
+  type (promotional, service, transactional, government). The rule keeps working whichever
+  operator delivers the message (`AD-HDFCBK-S`, `VM-HDFCBK-S`...). Indian phones get a one-tap
+  suggestion to block every promotional message.
 - **Calls, messages or both**: each rule applies to calls, messages, or both (the default).
 - **Three actions**: *Block* (rejected, the phone never rings), *Silence* (shows on screen
   without ringing), *Allow* (always rings, overrides everything else).
@@ -25,8 +29,8 @@ messaging and dialer apps you connect to it use its rules for messages too (see
 - **Optional switches**: block hidden numbers, block spoofed caller IDs (STIR/SHAKEN,
   Android 11+), let a blocked number ring if it calls again within 5 minutes (emergencies).
   These switches apply to calls only.
-- **History** of blocked and silenced calls and messages, with one-tap *Always allow* /
-  *Always block*.
+- **History** of blocked and silenced calls and messages, filterable by calls or messages, with
+  one-tap *Always allow* / *Always block*.
 - **Test a number or sender** to see which rule would catch a call or a message.
 - **Connected apps**: apps you approve can use your rules and history; disconnect them any time.
 - Fail-safe: if SpamWall can't decide within Android's 5-second limit, the call rings.
@@ -53,11 +57,16 @@ Spaces, dashes, dots, brackets and `+` are ignored.
 | `*`                 | every number not in your contacts                         |
 | `sender:AD-HDFCBK`  | messages from the sender name AD-HDFCBK (any letter case) |
 | `sender:*-P`        | messages from any sender name ending in -P                |
+| `sender:??-HDFCBK*-T` | transactional messages from HDFCBK through any operator |
 
 Sender names are the text some messages come from instead of a number. `*` stands for any
-characters and `?` for exactly one. In India, business senders end in `-P` (promotional),
-`-S` (service), `-T` (transactional) or `-G` (government) since May 2025, so `sender:*-P`
-catches every promotional message. Sender rules never match calls.
+characters and `?` for exactly one. In India, operators put two letters for the operator and
+region in front of the business's name, which differ from one message to the next
+(`AD-HDFCBK`, `VM-HDFCBK`), and business senders end in `-P` (promotional), `-S` (service),
+`-T` (transactional) or `-G` (government) since May 2025. So `sender:??-HDFCBK*` catches every
+message from HDFCBK and `sender:??-*-P` every promotional message. The editor and *Always
+block* in the history write these patterns for Indian senders; `SenderPattern.forSender(name)`
+in the rules library does the same for other apps. Sender rules never match calls.
 
 When several rules match, the strongest action wins: **Allow > Block > Silence**.
 
@@ -140,8 +149,8 @@ if (spamWall.isInstalled() && !spamWall.isApproved()) connect.launch(spamWall.re
 // so screen with your own rules (RuleSets + ScreeningPolicy from the rules library).
 val verdict = spamWall.check(Channel.MESSAGE, sender, record = true)
 
-// A "Block sender" button.
-spamWall.addRule("sender:AD-SHOPXY", RuleAction.BLOCK, label = "Blocked in Messages", scope = RuleScope.MESSAGES)
+// A "Block sender" button. forSender keeps matching Indian senders through other operators.
+spamWall.addRule(SenderPattern.forSender(sender), RuleAction.BLOCK, label = "Blocked in Messages", scope = RuleScope.MESSAGES)
 
 // Something your app blocked by its own logic, shown in SpamWall's history.
 spamWall.log(Channel.MESSAGE, sender, RuleAction.BLOCK, label = "Keyword: lottery")

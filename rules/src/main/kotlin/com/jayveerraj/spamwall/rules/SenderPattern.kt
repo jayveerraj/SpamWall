@@ -11,6 +11,60 @@ object SenderId {
     fun normalize(raw: String): String = raw.filterNot { it.isWhitespace() }.uppercase(Locale.ROOT)
 }
 
+/** The type of an Indian business message, shown since 2025 as the last letter of its sender name. */
+enum class MessageType(val suffix: Char) {
+    PROMOTIONAL('P'),
+    SERVICE('S'),
+    TRANSACTIONAL('T'),
+    GOVERNMENT('G');
+
+    companion object {
+        fun of(suffix: Char): MessageType? = entries.firstOrNull { it.suffix == suffix.uppercaseChar() }
+    }
+}
+
+/**
+ * An Indian business sender name such as `AD-HDFCBK-S`: the operator and region that delivered
+ * the message (`AD`, which differs from one message to the next), the [header] the business
+ * registered (`HDFCBK`) and, since 2025, the message [type] (`S`).
+ */
+data class IndianSender(val header: String, val type: MessageType?) {
+    /** A sender pattern for this business's messages of the same type, whichever operator delivers them. */
+    fun pattern(): String = pattern(header, type)
+
+    companion object {
+        private val NAME = Regex("[A-Z]{2}-([A-Z0-9]+)(?:-([A-Z]))?")
+        private val TYPED = Regex("(?:[A-Z]{2}-)?([A-Z0-9]*)(?:-([PSTG]))?")
+        private val PATTERN = Regex("""\?\?-([A-Z0-9]*)\*(?:-([PSTG]))?""")
+
+        /** Reads a sender name as received, e.g. `VM-HDFCBK-P`; null when it isn't an Indian business name. */
+        fun parse(name: String): IndianSender? = read(NAME, SenderId.normalize(name))
+
+        /** Reads what someone typed: `HDFCBK`, `HDFCBK-S` or a whole name like `AD-HDFCBK-S`. */
+        fun parseTyped(text: String): IndianSender? = read(TYPED, SenderId.normalize(text))
+
+        /**
+         * `sender:??-HDFCBK*-P`: messages from any operator whose header starts with [header]
+         * (any header when empty), of [type] (any type when null).
+         */
+        fun pattern(header: String, type: MessageType?): String =
+            SenderPattern.PREFIX + "??-" + header + "*" + (type?.let { "-${it.suffix}" } ?: "")
+
+        /** Reads back a pattern written by [pattern]; null for any other sender pattern. */
+        fun fromPattern(pattern: String): IndianSender? {
+            if (!SenderPattern.isSenderPattern(pattern)) return null
+            return read(PATTERN, SenderId.normalize(pattern.trim().substring(SenderPattern.PREFIX.length)))
+        }
+
+        private fun read(format: Regex, text: String): IndianSender? {
+            val match = format.matchEntire(text) ?: return null
+            val suffix = match.groupValues[2]
+            val type = if (suffix.isEmpty()) null else MessageType.of(suffix[0]) ?: return null
+            return IndianSender(match.groupValues[1], type)
+        }
+    }
+}
+
 /**
  * A pattern for a message's sender name, written in rules as `sender:` followed by the name.
  * Letters are matched case-insensitively and spaces are ignored.
@@ -36,6 +90,14 @@ sealed class SenderPattern {
 
         /** True when [text] is written as a sender pattern, valid or not. */
         fun isSenderPattern(text: String): Boolean = text.trim().startsWith(PREFIX, ignoreCase = true)
+
+        /**
+         * The pattern for a rule about the sender [name] of a message. Indian business names
+         * change their operator prefix from one message to the next (`AD-HDFCBK-P`,
+         * `VM-HDFCBK-P`), so for them it matches the same business and message type through any
+         * operator; any other name is matched exactly.
+         */
+        fun forSender(name: String): String = IndianSender.parse(name)?.pattern() ?: (PREFIX + SenderId.normalize(name))
 
         /** Parses a `sender:` pattern; throws [IllegalArgumentException] with a user-readable message. */
         fun parse(text: String): SenderPattern {

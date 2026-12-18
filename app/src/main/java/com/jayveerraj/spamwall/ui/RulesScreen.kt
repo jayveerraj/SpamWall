@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,7 +20,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,11 +62,14 @@ import com.jayveerraj.spamwall.data.Rule
 import com.jayveerraj.spamwall.rules.Countries
 import com.jayveerraj.spamwall.rules.Country
 import com.jayveerraj.spamwall.rules.DraftProblem
+import com.jayveerraj.spamwall.rules.IndianSender
+import com.jayveerraj.spamwall.rules.MessageType
 import com.jayveerraj.spamwall.rules.RuleAction
 import com.jayveerraj.spamwall.rules.RuleDraft
 import com.jayveerraj.spamwall.rules.RuleKind
 import com.jayveerraj.spamwall.rules.RulePattern
 import com.jayveerraj.spamwall.rules.RuleScope
+import com.jayveerraj.spamwall.rules.SenderId
 import com.jayveerraj.spamwall.rules.SenderPattern
 import java.util.Locale
 
@@ -70,9 +77,17 @@ import java.util.Locale
 fun RulesScreen(model: MainViewModel, modifier: Modifier = Modifier) {
     val rules by model.ownRules.collectAsStateWithLifecycle()
     val appLabels by model.appLabels.collectAsStateWithLifecycle()
+    val connectedApps by model.connectedApps.collectAsStateWithLifecycle()
+    val tipDismissed by model.promotionsTipDismissed.collectAsStateWithLifecycle()
     val homeIso = remember { model.homeCountryIso() }
     var editing by remember { mutableStateOf<Rule?>(null) }
     var adding by remember { mutableStateOf(false) }
+    val noApps = connectedApps.isEmpty()
+    // Rules for both calls and messages are mostly about calls, so only messages-only rules count.
+    val waitingForApp = noApps && rules.any { it.enabled && it.scope == RuleScope.MESSAGES }
+    val showPromotionsTip = !tipDismissed && homeIso.equals(RuleDraft.INDIA, ignoreCase = true) &&
+        rules.none { SenderId.normalize(it.pattern) in PROMOTION_PATTERNS }
+    val promotionsLabel = stringResource(R.string.rules_tip_promotions_label)
 
     Box(modifier.fillMaxSize()) {
         LazyColumn(
@@ -81,6 +96,18 @@ fun RulesScreen(model: MainViewModel, modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item(key = "title") { ScreenTitle(stringResource(R.string.rules_title)) }
+            if (waitingForApp) {
+                item(key = "waiting") { MessagesWaitingBanner(Modifier.animateItem().padding(horizontal = 16.dp)) }
+            }
+            if (showPromotionsTip) {
+                item(key = "promotions") {
+                    PromotionsTip(
+                        onAdd = { model.blockPromotions(promotionsLabel) },
+                        onDismiss = model::dismissPromotionsTip,
+                        modifier = Modifier.animateItem().padding(horizontal = 16.dp),
+                    )
+                }
+            }
             if (rules.isEmpty()) {
                 item(key = "empty") {
                     EmptyState(
@@ -112,6 +139,7 @@ fun RulesScreen(model: MainViewModel, modifier: Modifier = Modifier) {
         RuleDialog(
             initial = editing,
             homeIso = homeIso,
+            messagesNeedApp = noApps,
             onSave = {
                 model.saveRule(it)
                 adding = false
@@ -167,6 +195,57 @@ private fun RuleCard(
     }
 }
 
+/** Rules that already block or silence every promotional message, normalized with [SenderId.normalize]. */
+private val PROMOTION_PATTERNS = setOf(MainViewModel.PROMOTIONS_PATTERN, "sender:*-P").map(SenderId::normalize).toSet()
+
+/** Shown in India until the user blocks promotional messages or says "Not now". */
+@Composable
+private fun PromotionsTip(onAdd: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    Card(
+        modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 8.dp, bottom = 4.dp)) {
+            Text(stringResource(R.string.rules_tip_promotions_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.rules_tip_promotions_text),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(top = 4.dp, end = 8.dp),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.not_now)) }
+                TextButton(onClick = onAdd) { Text(stringResource(R.string.rule_add)) }
+            }
+        }
+    }
+}
+
+/** Explains why message rules do nothing yet: SpamWall never sees SMS without a connected messaging app. */
+@Composable
+private fun MessagesWaitingBanner(modifier: Modifier = Modifier) {
+    Card(
+        modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TintedIcon(
+                Icons.Filled.Info,
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+            Column {
+                Text(stringResource(R.string.rules_messages_waiting_title), style = MaterialTheme.typography.titleSmall)
+                Text(
+                    stringResource(R.string.rules_messages_waiting_text),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+    }
+}
+
 /** A rule's pattern in words, e.g. "Starts with +91 140"; patterns the editor can't express are shown as written. */
 @Composable
 private fun ruleSummary(pattern: String, homeIso: String?): String {
@@ -178,10 +257,23 @@ private fun ruleSummary(pattern: String, homeIso: String?): String {
         RuleKind.ENDS_WITH -> stringResource(R.string.rule_summary_ends, shown)
         RuleKind.CONTAINS -> stringResource(R.string.rule_summary_contains, shown)
         RuleKind.COUNTRY -> draft.country!!.let { stringResource(R.string.rule_summary_country, countryNames(it), it.code) }
-        RuleKind.SENDER -> stringResource(R.string.rule_summary_sender, shown)
+        RuleKind.SENDER -> {
+            val type = draft.messageType
+            when {
+                !draft.isIndianSender -> stringResource(R.string.rule_summary_sender, shown)
+                type == null -> stringResource(R.string.rule_summary_sender_in, shown)
+                shown.isEmpty() -> stringResource(R.string.rule_summary_sender_in_all, messageTypeLabel(type).inSentence())
+                else -> stringResource(R.string.rule_summary_sender_in_type, messageTypeLabel(type), shown)
+            }
+        }
         RuleKind.ADVANCED -> pattern
     }
 }
+
+/** Example sender names a draft for [header] matches, through two operators: "AD-HDFCBK-S, VM-HDFCBK-P". */
+private fun exampleSenders(header: String, type: MessageType?): String =
+    listOf("AD" to (type ?: MessageType.SERVICE), "VM" to (type ?: MessageType.PROMOTIONAL))
+        .joinToString(", ") { (operator, shownType) -> "$operator-$header-${shownType.suffix}" }
 
 /** The country's name, followed by those sharing its calling code: "Russia, Kazakhstan". */
 private fun countryNames(country: Country): String =
@@ -198,6 +290,7 @@ private fun countryLabel(country: Country): String = "${flag(country.iso)} ${cou
 private fun RuleDialog(
     initial: Rule?,
     homeIso: String?,
+    messagesNeedApp: Boolean,
     onSave: (Rule) -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
@@ -205,24 +298,30 @@ private fun RuleDialog(
     val home = remember(homeIso) { Countries.byIso(homeIso) }
     val start = remember { initial?.let { RuleDraft.fromPattern(it.pattern, homeIso) } ?: RuleDraft(RuleKind.NUMBER, home) }
     val startsAdvanced = start.kind == RuleKind.ADVANCED
+    val startsSender = start.kind == RuleKind.SENDER
     var kind by remember { mutableStateOf(start.kind) }
     var country by remember { mutableStateOf(start.country ?: home) }
-    var digits by remember { mutableStateOf(if (startsAdvanced || start.kind == RuleKind.SENDER) "" else start.input) }
-    var sender by remember { mutableStateOf(if (start.kind == RuleKind.SENDER) start.input else "") }
+    var digits by remember { mutableStateOf(if (startsAdvanced || startsSender) "" else start.input) }
+    var sender by remember { mutableStateOf(if (startsSender) start.input else "") }
+    // Decides how sender names are read: Indian business names match through any operator.
+    val senderCountry = remember { if (startsSender) start.country else home }
+    var messageType by remember { mutableStateOf(start.messageType) }
     var advanced by remember { mutableStateOf(if (startsAdvanced) start.input else "") }
     var action by remember { mutableStateOf(initial?.action ?: RuleAction.BLOCK) }
     var scope by remember { mutableStateOf(initial?.scope ?: RuleScope.BOTH) }
     var label by remember { mutableStateOf(initial?.label.orEmpty()) }
 
+    val isSender = kind == RuleKind.SENDER
     val draft = RuleDraft(
         kind = kind,
-        country = country,
+        country = if (isSender) senderCountry else country,
         input = when (kind) {
             RuleKind.ADVANCED -> advanced
             RuleKind.SENDER -> sender
             RuleKind.COUNTRY -> ""
             else -> digits
         },
+        messageType = if (isSender) messageType else null,
     )
     val unchanged = remember { draft }
     val problem = draft.problem
@@ -278,11 +377,28 @@ private fun RuleDialog(
                     )
                 }
                 if (kind == RuleKind.SENDER) {
+                    val indian = draft.isIndianSender
                     OutlinedTextField(
                         value = sender,
-                        onValueChange = { sender = it },
+                        onValueChange = {
+                            sender = it
+                            // A whole name like AD-HDFCBK-P also says which type of message it is.
+                            if (indian) IndianSender.parseTyped(it)?.type?.let { typed -> messageType = typed }
+                        },
                         label = { Text(stringResource(R.string.rule_sender)) },
-                        supportingText = { Text(stringResource(R.string.rule_sender_help)) },
+                        isError = problem == DraftProblem.NOT_A_NAME || problem == DraftProblem.NOT_A_HEADER,
+                        supportingText = {
+                            Text(
+                                stringResource(
+                                    when {
+                                        problem == DraftProblem.NOT_A_NAME -> R.string.rule_problem_not_a_name
+                                        problem == DraftProblem.NOT_A_HEADER -> R.string.rule_problem_not_a_header
+                                        indian -> R.string.rule_sender_help_in
+                                        else -> R.string.rule_sender_help
+                                    }
+                                )
+                            )
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Ascii,
@@ -291,6 +407,28 @@ private fun RuleDialog(
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (indian) {
+                        Text(
+                            stringResource(R.string.rule_message_type_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            (listOf(null) + MessageType.entries).forEach { option ->
+                                FilterChip(
+                                    selected = messageType == option,
+                                    onClick = { messageType = option },
+                                    label = { Text(messageTypeLabel(option)) },
+                                )
+                            }
+                        }
+                        Text(
+                            messageTypeHelp(messageType),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
                 }
                 if (kind == RuleKind.ADVANCED) {
                     OutlinedTextField(
@@ -323,6 +461,14 @@ private fun RuleDialog(
                             ) { Text(scopeLabel(option)) }
                         }
                     }
+                }
+                if (messagesNeedApp && (isSender || scope == RuleScope.MESSAGES)) {
+                    Text(
+                        stringResource(R.string.rule_messages_need_app),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
 
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -386,7 +532,15 @@ private fun RulePreview(draft: RuleDraft, home: Country?, action: RuleAction) {
         RuleKind.ENDS_WITH -> stringResource(R.string.rule_preview_ends, shown)
         RuleKind.CONTAINS -> stringResource(R.string.rule_preview_contains, shown)
         RuleKind.COUNTRY -> draft.country!!.let { stringResource(R.string.rule_preview_country, countryNames(it), it.code) }
-        RuleKind.SENDER -> stringResource(R.string.rule_preview_sender, shown)
+        RuleKind.SENDER -> {
+            val type = draft.messageType
+            when {
+                !draft.isIndianSender -> stringResource(R.string.rule_preview_sender, shown)
+                type == null -> stringResource(R.string.rule_preview_sender_in, shown, exampleSenders(shown, null))
+                shown.isEmpty() -> stringResource(R.string.rule_preview_sender_in_all, messageTypeLabel(type).inSentence())
+                else -> stringResource(R.string.rule_preview_sender_in_type, shown, messageTypeLabel(type).inSentence(), exampleSenders(shown, type))
+            }
+        }
         RuleKind.ADVANCED -> return
     }
     val restrictive = action != RuleAction.ALLOW
@@ -395,6 +549,9 @@ private fun RulePreview(draft: RuleDraft, home: Country?, action: RuleAction) {
         draft.kind == RuleKind.COUNTRY && home != null && draft.country?.code == home.code -> stringResource(R.string.rule_warning_home)
         (draft.kind == RuleKind.ENDS_WITH || draft.kind == RuleKind.CONTAINS) && shown.length < MIN_LOOSE_DIGITS ->
             stringResource(R.string.rule_warning_few_digits)
+        // Every promotional message is exactly what people expect; every service or bank message is not.
+        draft.isIndianSender && shown.isEmpty() ->
+            if (draft.messageType == MessageType.PROMOTIONAL) null else stringResource(R.string.rule_warning_sender_type_all)
         draft.kind == RuleKind.SENDER && shown.count { it != '*' && it != '?' } < MIN_SENDER_CHARACTERS ->
             stringResource(R.string.rule_warning_sender_broad)
         else -> null
@@ -475,6 +632,17 @@ private fun CountryField(country: Country?, home: Country?, onChange: (Country) 
         }
     }
 }
+
+@Composable
+private fun messageTypeHelp(type: MessageType?): String = stringResource(
+    when (type) {
+        null -> R.string.message_type_any_help
+        MessageType.PROMOTIONAL -> R.string.message_type_promotional_help
+        MessageType.SERVICE -> R.string.message_type_service_help
+        MessageType.TRANSACTIONAL -> R.string.message_type_transactional_help
+        MessageType.GOVERNMENT -> R.string.message_type_government_help
+    }
+)
 
 @Composable
 private fun kindLabel(kind: RuleKind): String = stringResource(

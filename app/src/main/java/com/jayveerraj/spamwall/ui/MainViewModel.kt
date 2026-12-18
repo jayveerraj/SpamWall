@@ -1,6 +1,8 @@
 package com.jayveerraj.spamwall.ui
 
 import android.app.Application
+import android.content.Context
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
@@ -11,14 +13,18 @@ import com.jayveerraj.spamwall.data.Rule
 import com.jayveerraj.spamwall.data.RuleList
 import com.jayveerraj.spamwall.data.ScreeningEvent
 import com.jayveerraj.spamwall.rules.Channel
+import com.jayveerraj.spamwall.rules.IndianSender
+import com.jayveerraj.spamwall.rules.MessageType
 import com.jayveerraj.spamwall.rules.RuleAction
 import com.jayveerraj.spamwall.rules.RuleScope
 import com.jayveerraj.spamwall.rules.ScreeningSettings
 import com.jayveerraj.spamwall.rules.SenderPattern
 import com.jayveerraj.spamwall.screening.Evaluation
 import com.jayveerraj.spamwall.sync.ListSyncWorker
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -53,15 +59,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteRule(rule: Rule) = viewModelScope.launch { db.rules().delete(rule) }
 
-    /** Adds a rule for exactly the number or sender of [event]; used from the history to rescue or block it. */
+    /** Adds a rule for the number or sender of [event]; used from the history to rescue or block it. */
     fun addRuleFor(event: ScreeningEvent, action: RuleAction, label: String) {
         val rule = if (event.digits == null && event.channel == Channel.MESSAGE) {
-            Rule(pattern = SenderPattern.PREFIX + event.number, action = action, label = label, scope = RuleScope.MESSAGES)
+            Rule(pattern = SenderPattern.forSender(event.number), action = action, label = label, scope = RuleScope.MESSAGES)
         } else {
             Rule(pattern = event.number, action = action, label = label)
         }
         saveRule(rule)
     }
+
+    private val uiPrefs = application.getSharedPreferences("ui", Context.MODE_PRIVATE)
+    private val _promotionsTipDismissed = MutableStateFlow(uiPrefs.getBoolean(PROMOTIONS_TIP_DISMISSED, false))
+
+    /** The user said "Not now" to the suggestion to block promotional messages. */
+    val promotionsTipDismissed: StateFlow<Boolean> = _promotionsTipDismissed.asStateFlow()
+
+    fun dismissPromotionsTip() {
+        uiPrefs.edit { putBoolean(PROMOTIONS_TIP_DISMISSED, true) }
+        _promotionsTipDismissed.value = true
+    }
+
+    /** Blocks every promotional message (Indian sender names ending in -P). */
+    fun blockPromotions(label: String) = saveRule(
+        Rule(pattern = PROMOTIONS_PATTERN, action = RuleAction.BLOCK, label = label, scope = RuleScope.MESSAGES)
+    )
 
     fun addList(name: String, url: String) = viewModelScope.launch {
         db.lists().insert(RuleList(name = name.trim(), url = url.trim()))
@@ -87,4 +109,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** ISO code of the country the phone is in, used as the default country of new rules. */
     fun homeCountryIso(): String? = graph.screener.countryIso()
+
+    companion object {
+        private const val PROMOTIONS_TIP_DISMISSED = "promotions_tip_dismissed"
+        val PROMOTIONS_PATTERN = IndianSender.pattern("", MessageType.PROMOTIONAL)
+    }
 }

@@ -93,7 +93,7 @@
     <!-- Rules -->
     <string name="rules_title">My rules</string>
     <string name="rules_empty_title">No rules yet</string>
-    <string name="rules_empty">Tap + to block a number, every number starting with some digits (like the 140 telemarketing series), or a whole country.</string>
+    <string name="rules_empty">Tap + to block a number, every number starting with some digits (like the 140 telemarketing series), a whole country, or a message sender.</string>
     <string name="rule_add">Add rule</string>
     <string name="rule_edit">Edit rule</string>
     <string name="rule_kind_title">What should this rule match?</string>
@@ -116,10 +116,38 @@
     <string name="rule_digits_contains_help">Anywhere in the number, from any country</string>
     <string name="rule_problem_not_digits">Use digits only</string>
     <string name="rule_sender">Sender name</string>
-    <string name="rule_sender_help">As shown in your messages, e.g. AD-HDFCBK. * = any characters, ? = one. In India, *-P matches every promotional sender.</string>
-    <string name="rule_preview_sender">Matches messages from senders named %1$s. Only messaging apps you connect to SpamWall use it.</string>
+    <string name="rule_sender_help">As shown in your messages, e.g. AMAZON. * = any characters, ? = one.</string>
+    <string name="rule_sender_help_in">The business name, e.g. HDFCBK in VM-HDFCBK-S. The operator letters in front don\'t matter. Leave empty to match every sender of the type below.</string>
+    <string name="rule_problem_not_a_name">Sender names contain letters. For a phone number, use One number.</string>
+    <string name="rule_problem_not_a_header">Letters and digits only, e.g. HDFCBK</string>
+    <string name="rule_message_type_title">Message type</string>
+    <string name="message_type_any">Any type</string>
+    <string name="message_type_promotional">Promotional</string>
+    <string name="message_type_service">Service</string>
+    <string name="message_type_transactional">Transactional</string>
+    <string name="message_type_government">Government</string>
+    <string name="message_type_any_help">Every message from this sender, one-time codes included</string>
+    <string name="message_type_promotional_help">Offers and ads (sender names ending in -P)</string>
+    <string name="message_type_service_help">Updates and one-time codes from businesses you use (ending in -S)</string>
+    <string name="message_type_transactional_help">One-time codes and alerts from banks (ending in -T)</string>
+    <string name="message_type_government_help">Messages from government services (ending in -G)</string>
+    <string name="rule_preview_sender">Matches messages from senders named %1$s</string>
+    <string name="rule_preview_sender_in">Matches every message from senders starting with %1$s, through any operator, like %2$s</string>
+    <string name="rule_preview_sender_in_type">Matches %2$s messages from senders starting with %1$s, through any operator, like %3$s</string>
+    <string name="rule_preview_sender_in_all">Matches every %1$s message, from any sender</string>
     <string name="rule_warning_sender_broad">This matches many senders, possibly banks sending one-time codes too.</string>
+    <string name="rule_warning_sender_type_all">This matches every business, including one-time codes and important alerts.</string>
     <string name="rule_summary_sender">Sender %1$s</string>
+    <string name="rule_summary_sender_in">Messages from %1$s</string>
+    <string name="rule_summary_sender_in_type">%1$s messages from %2$s</string>
+    <string name="rule_summary_sender_in_all">All %1$s messages</string>
+    <string name="rule_messages_need_app">No messaging app is connected yet. SpamWall can\'t read SMS itself, so this works on messages once you connect a messaging app that supports SpamWall.</string>
+    <string name="rules_messages_waiting_title">Message rules are waiting for a messaging app</string>
+    <string name="rules_messages_waiting_text">SpamWall can\'t read SMS itself. Your message rules start working when you connect a messaging app that supports SpamWall.</string>
+    <string name="rules_tip_promotions_title">Block promotional messages?</string>
+    <string name="rules_tip_promotions_text">Offers and ads from senders ending in -P. One-time codes, bank alerts and service updates still get through.</string>
+    <string name="rules_tip_promotions_label">Promotional messages</string>
+    <string name="not_now">Not now</string>
     <string name="rule_scope_title">Applies to</string>
     <string name="rule_scope_calls_only">Calls only</string>
     <string name="rule_scope_messages_only">Messages only</string>
@@ -176,6 +204,11 @@
     <string name="history_always_block">Always block this number</string>
     <string name="history_always_allow_sender">Always allow this sender</string>
     <string name="history_always_block_sender">Always block this sender</string>
+    <string name="history_always_allow_header">Always allow messages from %1$s</string>
+    <string name="history_always_block_header">Always block messages from %1$s</string>
+    <string name="history_always_allow_header_type">Always allow %1$s messages from %2$s</string>
+    <string name="history_always_block_header_type">Always block %1$s messages from %2$s</string>
+    <string name="history_filter_all">All</string>
     <string name="history_copy">Copy number</string>
     <string name="history_copy_sender">Copy sender name</string>
     <string name="history_allowed_label">Allowed from history</string>

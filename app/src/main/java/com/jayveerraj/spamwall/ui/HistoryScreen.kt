@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jayveerraj.spamwall.R
 import com.jayveerraj.spamwall.data.ScreeningEvent
 import com.jayveerraj.spamwall.rules.Channel
+import com.jayveerraj.spamwall.rules.IndianSender
 import com.jayveerraj.spamwall.rules.RuleAction
 import com.jayveerraj.spamwall.rules.RuleSpec
 import com.jayveerraj.spamwall.rules.Verdict
@@ -49,6 +52,13 @@ fun HistoryScreen(model: MainViewModel, modifier: Modifier = Modifier) {
     val appLabels by model.appLabels.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<ScreeningEvent?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
+    var filter by rememberSaveable { mutableStateOf<Channel?>(null) }
+    // Filtering only helps once there are both calls and messages.
+    val mixed = remember(history) { history.map { it.channel }.distinct().size > 1 }
+    val shown = remember(history, filter, mixed) {
+        val channel = filter.takeIf { mixed }
+        if (channel == null) history else history.filter { it.channel == channel }
+    }
 
     LazyColumn(
         modifier.fillMaxSize(),
@@ -65,6 +75,32 @@ fun HistoryScreen(model: MainViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
+        if (mixed) {
+            item(key = "filter") {
+                Row(
+                    Modifier.animateItem().padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    listOf(null, Channel.CALL, Channel.MESSAGE).forEach { option ->
+                        FilterChip(
+                            selected = filter == option,
+                            onClick = { filter = option },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        when (option) {
+                                            null -> R.string.history_filter_all
+                                            Channel.CALL -> R.string.scope_calls
+                                            Channel.MESSAGE -> R.string.scope_messages
+                                        }
+                                    )
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+        }
         if (history.isEmpty()) {
             item(key = "empty") {
                 EmptyState(
@@ -75,7 +111,7 @@ fun HistoryScreen(model: MainViewModel, modifier: Modifier = Modifier) {
                 )
             }
         }
-        items(history, key = { it.id }) { event ->
+        items(shown, key = { it.id }) { event ->
             ScreeningEventCard(
                 event,
                 appLabels,
@@ -155,6 +191,26 @@ private fun EventDialog(event: ScreeningEvent, appLabels: Map<String, String>, m
     val allowLabel = stringResource(R.string.history_allowed_label)
     val blockLabel = stringResource(R.string.history_blocked_label)
     val sender = event.isSenderName
+    // Indian business names: the rule covers the business through any operator, so say which business and type.
+    val indian = remember(event) { if (sender) IndianSender.parse(event.number) else null }
+
+    @Composable
+    fun ruleText(action: RuleAction): String {
+        val allow = action == RuleAction.ALLOW
+        return when {
+            indian?.type != null -> stringResource(
+                if (allow) R.string.history_always_allow_header_type else R.string.history_always_block_header_type,
+                messageTypeLabel(indian.type).inSentence(),
+                indian.header,
+            )
+            indian != null -> stringResource(
+                if (allow) R.string.history_always_allow_header else R.string.history_always_block_header,
+                indian.header,
+            )
+            sender -> stringResource(if (allow) R.string.history_always_allow_sender else R.string.history_always_block_sender)
+            else -> stringResource(if (allow) R.string.history_always_allow else R.string.history_always_block)
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -165,12 +221,12 @@ private fun EventDialog(event: ScreeningEvent, appLabels: Map<String, String>, m
                 TextButton(onClick = {
                     model.addRuleFor(event, RuleAction.ALLOW, allowLabel)
                     onDismiss()
-                }) { Text(stringResource(if (sender) R.string.history_always_allow_sender else R.string.history_always_allow)) }
+                }) { Text(ruleText(RuleAction.ALLOW)) }
                 if (event.action != RuleAction.BLOCK) {
                     TextButton(onClick = {
                         model.addRuleFor(event, RuleAction.BLOCK, blockLabel)
                         onDismiss()
-                    }) { Text(stringResource(if (sender) R.string.history_always_block_sender else R.string.history_always_block)) }
+                    }) { Text(ruleText(RuleAction.BLOCK)) }
                 }
                 TextButton(onClick = {
                     scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(event.number, event.number))) }

@@ -198,6 +198,18 @@ class SenderPatternTest {
     }
 
     @Test
+    fun `rules for an indian sender keep matching it through other operators but not other message types`() {
+        val pattern = SenderPattern.forSender("ad-hdfcbk-p")
+        assertEquals("sender:??-HDFCBK*-P", pattern)
+        val rules = RuleSet.compile(listOf(RuleSpec(1, pattern, RuleAction.BLOCK)))
+        assertEquals(1L, rules.matchSender("VM-HDFCBK-P")?.id)
+        assertNull(rules.matchSender("VM-HDFCBK-T"))
+        assertEquals("sender:??-HDFCBK*", SenderPattern.forSender("AD-HDFCBK"))
+        assertEquals("sender:AMAZON", SenderPattern.forSender("Amazon"))
+        assertEquals("sender:AD-HDFCBK-X", SenderPattern.forSender("AD-HDFCBK-X"))
+    }
+
+    @Test
     fun `regex characters in sender names are literal`() {
         assertTrue(RulePattern.isValid("sender:A.B(C"))
         val rules = RuleSet.compile(listOf(RuleSpec(1, "sender:A.B*", RuleAction.BLOCK)))
@@ -343,6 +355,26 @@ class RuleDraftTest {
         assertEquals(DraftProblem.NO_DIGITS, RuleDraft(RuleKind.SENDER, input = " ").problem)
         assertEquals(RuleDraft(RuleKind.SENDER, input = "*-P"), RuleDraft.fromPattern("sender: *-P"))
         assertEquals(RuleKind.ADVANCED, RuleDraft.fromPattern("sender:").kind)
+        assertEquals(DraftProblem.NOT_A_NAME, RuleDraft(RuleKind.SENDER, input = "57575").problem)
+    }
+
+    @Test
+    fun `indian sender drafts match the header through any operator and reopen unchanged`() {
+        fun draft(input: String, type: MessageType? = null) = RuleDraft(RuleKind.SENDER, india, input, type)
+        assertEquals("sender:??-HDFCBK*", draft("hdfcbk").toPattern())
+        assertEquals("sender:??-HDFCBK*-P", draft("AD-HDFCBK-S", MessageType.PROMOTIONAL).toPattern())
+        assertEquals("sender:??-*-P", draft("", MessageType.PROMOTIONAL).toPattern())
+        assertEquals("", draft("", MessageType.PROMOTIONAL).shown())
+        assertEquals(DraftProblem.NO_DIGITS, draft(" ").problem)
+        assertEquals(DraftProblem.NOT_A_HEADER, draft("*-P").problem)
+
+        val rules = RuleSet.compile(listOf(RuleSpec(1, draft("HDFC", MessageType.TRANSACTIONAL).toPattern()!!, RuleAction.ALLOW)))
+        assertEquals(1L, rules.matchSender("VM-HDFCBK-T")?.id)
+        assertNull(rules.matchSender("VM-HDFCBK-P"))
+
+        for (saved in listOf(draft("HDFCBK"), draft("HDFCBK", MessageType.SERVICE), draft("", MessageType.PROMOTIONAL))) {
+            assertEquals(saved, RuleDraft.fromPattern(saved.toPattern()!!))
+        }
     }
 
     @Test

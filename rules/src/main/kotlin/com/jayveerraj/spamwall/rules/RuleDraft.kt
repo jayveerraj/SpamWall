@@ -50,22 +50,43 @@ object Countries {
 /** The kinds of rule the editor offers, from the simplest to the raw pattern syntax. */
 enum class RuleKind { NUMBER, STARTS_WITH, ENDS_WITH, CONTAINS, COUNTRY, SENDER, ADVANCED }
 
-/** Why a [RuleDraft] can't be saved yet. */
-enum class DraftProblem { NO_DIGITS, NOT_DIGITS, NO_COUNTRY, INVALID_PATTERN }
+/**
+ * Why a [RuleDraft] can't be saved yet. [NOT_A_NAME]: a sender name without letters, which is a
+ * phone number. [NOT_A_HEADER]: an Indian sender header with characters other than letters and digits.
+ */
+enum class DraftProblem { NO_DIGITS, NOT_DIGITS, NO_COUNTRY, INVALID_PATTERN, NOT_A_NAME, NOT_A_HEADER }
 
 /**
  * What the rule editor shows: a [kind] of match, the [country] and the digits the user typed in
  * [input] (the sender name for [RuleKind.SENDER], the raw pattern for [RuleKind.ADVANCED]). Saved
  * as a [RulePattern] string, so rules written by hand, imported from lists or built here all work
  * the same way.
+ *
+ * Sender rules for India ([isIndianSender]) match a business's header through any operator,
+ * optionally only messages of [messageType]; elsewhere they match the sender name exactly.
  */
-data class RuleDraft(val kind: RuleKind, val country: Country? = null, val input: String = "") {
+data class RuleDraft(
+    val kind: RuleKind,
+    val country: Country? = null,
+    val input: String = "",
+    val messageType: MessageType? = null,
+) {
     val usesCountry: Boolean get() = kind == RuleKind.NUMBER || kind == RuleKind.STARTS_WITH || kind == RuleKind.COUNTRY
     val usesDigits: Boolean get() = kind != RuleKind.COUNTRY && kind != RuleKind.SENDER && kind != RuleKind.ADVANCED
+    val isIndianSender: Boolean get() = kind == RuleKind.SENDER && country?.iso == INDIA
+
+    /** For [isIndianSender] drafts: the header typed, without operator prefix or type suffix; empty for any header. */
+    val header: String get() = IndianSender.parseTyped(input)?.header ?: SenderId.normalize(input)
 
     val problem: DraftProblem? get() = when {
+        isIndianSender -> when {
+            header.any { it !in 'A'..'Z' && it !in '0'..'9' } -> DraftProblem.NOT_A_HEADER
+            header.isEmpty() && messageType == null -> DraftProblem.NO_DIGITS
+            else -> null
+        }
         kind == RuleKind.ADVANCED || kind == RuleKind.SENDER -> when {
             input.isBlank() -> DraftProblem.NO_DIGITS
+            kind == RuleKind.SENDER && !SenderId.isName(input) -> DraftProblem.NOT_A_NAME
             !RulePattern.isValid(rawPattern()) -> DraftProblem.INVALID_PATTERN
             else -> null
         }
@@ -84,17 +105,23 @@ data class RuleDraft(val kind: RuleKind, val country: Country? = null, val input
             RuleKind.ENDS_WITH -> "*" + body()
             RuleKind.CONTAINS -> "*" + body() + "*"
             RuleKind.COUNTRY -> "+${country!!.code}*"
-            RuleKind.SENDER, RuleKind.ADVANCED -> rawPattern()
+            RuleKind.SENDER -> if (isIndianSender) IndianSender.pattern(header, messageType) else rawPattern()
+            RuleKind.ADVANCED -> rawPattern()
         }
     }
 
     /**
      * What the rule is about, as the user would read it: `+91 140` for "starts with +91 140",
-     * `*-P` for the sender name pattern `sender:*-P`.
+     * `*-P` for the sender name pattern `sender:*-P`, the header (possibly empty) for
+     * [isIndianSender] drafts.
      */
     fun shown(): String? {
         val pattern = toPattern() ?: return null
-        return if (kind == RuleKind.SENDER) pattern.substring(SenderPattern.PREFIX.length) else pattern.trim('*')
+        return when {
+            isIndianSender -> header
+            kind == RuleKind.SENDER -> pattern.substring(SenderPattern.PREFIX.length)
+            else -> pattern.trim('*')
+        }
     }
 
     private fun rawPattern(): String =
@@ -118,6 +145,9 @@ data class RuleDraft(val kind: RuleKind, val country: Country? = null, val input
     }
 
     companion object {
+        /** The only country whose sender names the editor understands: see [IndianSender]. */
+        const val INDIA = "IN"
+
         private val FORMATTING = setOf(' ', '-', '.', '(', ')', '+', '\t')
 
         /** Calling codes whose numbers really start with 0, so a leading 0 isn't a trunk prefix to drop. */
@@ -142,7 +172,11 @@ data class RuleDraft(val kind: RuleKind, val country: Country? = null, val input
             val advanced = RuleDraft(RuleKind.ADVANCED, input = pattern)
             val trimmed = pattern.trim()
             if (SenderPattern.isSenderPattern(trimmed)) {
-                val sender = RuleDraft(RuleKind.SENDER, input = trimmed.substring(SenderPattern.PREFIX.length).trim())
+                IndianSender.fromPattern(trimmed)?.let {
+                    val indian = RuleDraft(RuleKind.SENDER, Countries.byIso(INDIA), it.header, it.type)
+                    if (indian.problem == null) return indian
+                }
+                val sender = RuleDraft(RuleKind.SENDER, input = SenderId.normalize(trimmed.substring(SenderPattern.PREFIX.length)))
                 return if (sender.problem == null) sender else advanced
             }
             if (trimmed.startsWith('/')) return advanced
