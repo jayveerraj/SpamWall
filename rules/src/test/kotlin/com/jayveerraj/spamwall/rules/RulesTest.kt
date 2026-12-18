@@ -109,47 +109,122 @@ class NormalizedNumberTest {
 }
 
 class ScreeningPolicyTest {
-    private val rules = RuleSet.compile(listOf(
+    private val rules = RuleSets.compile(listOf(
         RuleSpec(1, "92*", RuleAction.BLOCK),
         RuleSpec(2, "+92 300 1234567", RuleAction.ALLOW),
     ))
     private val scammer = NormalizedNumber("923007654321", true)
     private val friend = NormalizedNumber("923001234567", true)
 
-    private fun decide(call: IncomingCall, settings: ScreeningSettings = ScreeningSettings()) =
-        ScreeningPolicy.decide(call, settings, rules)
+    private fun decide(incoming: Incoming, settings: ScreeningSettings = ScreeningSettings(), with: RuleSets = rules) =
+        ScreeningPolicy.decide(incoming, settings, with)
 
     @Test
     fun `rules decide matching calls`() {
-        assertEquals(Verdict(RuleAction.BLOCK, VerdictReason.RULE, rules.match(scammer.digits)), decide(IncomingCall(scammer)))
-        assertEquals(RuleAction.ALLOW, decide(IncomingCall(friend)).action)
+        assertEquals(Verdict(RuleAction.BLOCK, VerdictReason.RULE, rules.calls.match(scammer.digits)), decide(Incoming(scammer)))
+        assertEquals(RuleAction.ALLOW, decide(Incoming(friend)).action)
     }
 
     @Test
     fun `disabled protection lets everything ring`() {
-        assertEquals(VerdictReason.DISABLED, decide(IncomingCall(scammer), ScreeningSettings(enabled = false)).reason)
+        assertEquals(VerdictReason.DISABLED, decide(Incoming(scammer), ScreeningSettings(enabled = false)).reason)
     }
 
     @Test
     fun `hidden numbers are blocked only when asked`() {
-        assertEquals(RuleAction.ALLOW, decide(IncomingCall(null)).action)
-        assertEquals(VerdictReason.HIDDEN, decide(IncomingCall(null), ScreeningSettings(blockHidden = true)).reason)
+        assertEquals(RuleAction.ALLOW, decide(Incoming(null)).action)
+        assertEquals(VerdictReason.HIDDEN, decide(Incoming(null), ScreeningSettings(blockHidden = true)).reason)
     }
 
     @Test
     fun `failed verification blocks only when asked and never overrides an allow rule`() {
         val unknown = NormalizedNumber("14155550100", true)
-        assertEquals(RuleAction.ALLOW, decide(IncomingCall(unknown, verificationFailed = true)).action)
+        assertEquals(RuleAction.ALLOW, decide(Incoming(unknown, verificationFailed = true)).action)
         val strict = ScreeningSettings(blockUnverified = true)
-        assertEquals(VerdictReason.UNVERIFIED, decide(IncomingCall(unknown, verificationFailed = true), strict).reason)
-        assertEquals(RuleAction.ALLOW, decide(IncomingCall(friend, verificationFailed = true), strict).action)
+        assertEquals(VerdictReason.UNVERIFIED, decide(Incoming(unknown, verificationFailed = true), strict).reason)
+        assertEquals(RuleAction.ALLOW, decide(Incoming(friend, verificationFailed = true), strict).action)
     }
 
     @Test
     fun `repeated callers get through only when enabled`() {
-        val again = IncomingCall(scammer, calledRecently = true)
+        val again = Incoming(scammer, calledRecently = true)
         assertEquals(RuleAction.BLOCK, decide(again).action)
         assertEquals(VerdictReason.REPEATED, decide(again, ScreeningSettings(allowRepeated = true)).reason)
+    }
+
+    @Test
+    fun `messages use their own rules and ignore call-only switches`() {
+        val scoped = RuleSets.compile(listOf(
+            RuleSpec(1, "92*", RuleAction.BLOCK, scope = RuleScope.CALLS),
+            RuleSpec(2, "sender:*-P", RuleAction.SILENCE, scope = RuleScope.MESSAGES),
+        ))
+        val callOnly = ScreeningSettings(blockHidden = true, allowRepeated = true)
+        val toE164: (String) -> String? = { null }
+
+        assertEquals(RuleAction.ALLOW, decide(Incoming(scammer, Channel.MESSAGE), with = scoped).action)
+        assertEquals(RuleAction.BLOCK, decide(Incoming(scammer), with = scoped).action)
+        assertEquals(2L, decide(Incoming.message("AD-SHOPXY-P", toE164), callOnly, scoped).rule?.id)
+        assertEquals(VerdictReason.NO_MATCH, decide(Incoming(null, Channel.MESSAGE), callOnly, scoped).reason)
+        val repeated = Incoming(scammer, Channel.MESSAGE, calledRecently = true)
+        assertEquals(VerdictReason.RULE, decide(repeated, callOnly).reason)
+    }
+
+    @Test
+    fun `message senders are names when they contain letters`() {
+        assertEquals(Incoming(null, Channel.MESSAGE, sender = "VM-HDFCBK-S"), Incoming.message("vm-HDFCBK-S") { null })
+        assertEquals(scammer, Incoming.message("+92 300 7654321") { null }.number)
+    }
+}
+
+class SenderPatternTest {
+    @Test
+    fun `sender names match case-insensitively with wildcards`() {
+        val rules = RuleSet.compile(listOf(
+            RuleSpec(1, "sender:AD-HDFCBK", RuleAction.BLOCK),
+            RuleSpec(2, "Sender: *-p", RuleAction.SILENCE),
+            RuleSpec(3, "sender:??-HDFCBK-?", RuleAction.ALLOW),
+        ))
+        assertEquals(1L, rules.matchSender("ad-hdfcbk")?.id)
+        assertEquals(2L, rules.matchSender("JM-SHOPXY-P")?.id)
+        assertEquals(3L, rules.matchSender("VM-HDFCBK-P")?.id)
+        assertNull(rules.matchSender("AD-OTHERS"))
+    }
+
+    @Test
+    fun `sender patterns never match phone numbers and the other way round`() {
+        val rules = RuleSet.compile(listOf(RuleSpec(1, "sender:*", RuleAction.BLOCK), RuleSpec(2, "*", RuleAction.SILENCE)))
+        assertEquals(2L, rules.match("919876543210")?.id)
+        assertEquals(1L, rules.matchSender("AD-HDFCBK")?.id)
+    }
+
+    @Test
+    fun `regex characters in sender names are literal`() {
+        assertTrue(RulePattern.isValid("sender:A.B(C"))
+        val rules = RuleSet.compile(listOf(RuleSpec(1, "sender:A.B*", RuleAction.BLOCK)))
+        assertNull(rules.matchSender("AXB"))
+        assertEquals(1L, rules.matchSender("A.BC")?.id)
+    }
+
+    @Test
+    fun `empty sender patterns and letters in numbers are invalid`() {
+        assertFalse(RulePattern.isValid("sender:"))
+        assertFalse(RulePattern.isValid("sender:   "))
+        assertFalse(RulePattern.isValid("12a4"))
+    }
+
+    @Test
+    fun `rules apply only to the channels in their scope`() {
+        val sets = RuleSets.compile(listOf(
+            RuleSpec(1, "92*", RuleAction.BLOCK, scope = RuleScope.CALLS),
+            RuleSpec(2, "92*", RuleAction.SILENCE, scope = RuleScope.MESSAGES),
+            RuleSpec(3, "91*", RuleAction.BLOCK),
+            RuleSpec(4, "/[/", RuleAction.BLOCK),
+        ))
+        assertEquals(1L, sets.calls.match("923001234567")?.id)
+        assertEquals(2L, sets.messages.match("923001234567")?.id)
+        assertEquals(3L, sets.messages.match("919876543210")?.id)
+        assertEquals(3, sets.size)
+        assertEquals(1, sets.invalidCount)
     }
 }
 
@@ -174,6 +249,20 @@ class RuleListParserTest {
         ), result.rules)
         assertEquals(2, result.skipped)
         assertFalse(result.truncated)
+    }
+
+    @Test
+    fun `scope column limits rules to calls or messages`() {
+        val result = RuleListParser.parse(sequenceOf(
+            "sender:*-P,silence,Promotional,messages",
+            "+91 140*,block,,calls",
+            "+91 98765 43210,block,,sometimes",
+        ))
+        assertEquals(listOf(
+            ParsedRule("sender:*-P", RuleAction.SILENCE, "Promotional", RuleScope.MESSAGES),
+            ParsedRule("+91 140*", RuleAction.BLOCK, "", RuleScope.CALLS),
+        ), result.rules)
+        assertEquals(1, result.skipped)
     }
 
     @Test
@@ -245,6 +334,15 @@ class RuleDraftTest {
         for (advanced in listOf("/^92/", "*", "+91 98765 432??", "+91 98*000", "+91 0123", "+91*0")) {
             assertEquals(advanced, RuleKind.ADVANCED, RuleDraft.fromPattern(advanced).kind)
         }
+    }
+
+    @Test
+    fun `sender drafts save a normalized sender pattern and reopen as senders`() {
+        assertEquals("sender:AD-HDFCBK", RuleDraft(RuleKind.SENDER, input = " ad-hdfcbk ").toPattern())
+        assertEquals("*-P", RuleDraft(RuleKind.SENDER, input = "*-p").shown())
+        assertEquals(DraftProblem.NO_DIGITS, RuleDraft(RuleKind.SENDER, input = " ").problem)
+        assertEquals(RuleDraft(RuleKind.SENDER, input = "*-P"), RuleDraft.fromPattern("sender: *-P"))
+        assertEquals(RuleKind.ADVANCED, RuleDraft.fromPattern("sender:").kind)
     }
 
     @Test

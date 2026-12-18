@@ -56,16 +56,25 @@ private fun ruleName(rule: RuleSpec): String {
     return rule.source?.let { stringResource(R.string.rule_from_list, name, it) } ?: name
 }
 
-/** One sentence explaining what SpamWall does (or did) with a call. */
+/**
+ * One sentence explaining what SpamWall does (or did) with a call or message. For
+ * [VerdictReason.REPORTED], [reporter] names the connected app that decided and the rule's label
+ * holds its note.
+ */
 @Composable
-fun verdictText(verdict: Verdict): String = when (verdict.reason) {
+fun verdictText(verdict: Verdict, reporter: String? = null): String = when (verdict.reason) {
     VerdictReason.DISABLED -> stringResource(R.string.verdict_disabled)
     VerdictReason.NO_MATCH -> stringResource(R.string.verdict_no_match)
     VerdictReason.HIDDEN -> stringResource(R.string.verdict_hidden)
     VerdictReason.UNVERIFIED -> stringResource(R.string.verdict_unverified)
     VerdictReason.REPEATED -> stringResource(R.string.verdict_repeated)
-    VerdictReason.RULE -> {
-        val name = verdict.rule?.let { ruleName(it) }.orEmpty()
+    VerdictReason.RULE, VerdictReason.REPORTED -> {
+        val name = if (verdict.reason == VerdictReason.REPORTED) {
+            val app = reporter ?: stringResource(R.string.unknown_app)
+            verdict.rule?.label?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.reported_with_note, app, it) } ?: app
+        } else {
+            verdict.rule?.let { ruleName(it) }.orEmpty()
+        }
         stringResource(
             when (verdict.action) {
                 RuleAction.BLOCK -> R.string.verdict_blocked_by

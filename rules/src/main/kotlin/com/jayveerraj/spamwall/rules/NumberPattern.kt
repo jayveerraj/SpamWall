@@ -43,7 +43,9 @@ sealed class NumberPattern {
             val cleaned = trimmed.filterNot { it in IGNORED }
             require(cleaned.isNotEmpty()) { "Pattern has no digits" }
             cleaned.firstOrNull { !it.isDigit() && it != '*' && it != '?' }?.let {
-                throw IllegalArgumentException("Unexpected character '$it'. Use digits, * and ?, or /regex/")
+                throw IllegalArgumentException(
+                    "Unexpected character '$it'. Use digits, * and ?, /regex/, or ${SenderPattern.PREFIX}NAME for a message sender"
+                )
             }
 
             val firstWildcard = cleaned.indexOfFirst { it == '*' || it == '?' }

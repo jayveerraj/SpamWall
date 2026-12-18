@@ -15,7 +15,7 @@ android {
         targetSdk = 37
         // Each CI build gets a higher number, so a new APK installs as an update over the old one.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.1.0"
+        versionName = providers.gradleProperty("spamwallVersion").get()
     }
 
     signingConfigs {
@@ -67,14 +67,10 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
-// PublishedListsTest reads the repository's lists/ folder, so editing a list must re-run the tests.
-tasks.withType<Test>().configureEach {
-    inputs.dir(layout.projectDirectory.dir("../lists"))
-        .withPropertyName("publishedLists")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
-}
-
 dependencies {
+    // The API contract shared with connected apps; brings the :rules engine with it.
+    implementation(project(":client"))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.lifecycle.runtime.compose)

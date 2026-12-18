@@ -17,14 +17,23 @@
     <string name="action_block">Block</string>
     <string name="action_silence">Silence</string>
     <string name="action_allow">Allow</string>
-    <string name="action_block_help">The call is rejected; your phone never rings.</string>
-    <string name="action_silence_help">The call shows on screen without ringing or vibrating, so you can still pick it up.</string>
-    <string name="action_allow_help">The call always rings, even if another rule would block or silence it.</string>
+    <string name="action_block_help">Calls are rejected, so your phone never rings. Connected messaging apps keep messages out of your inbox.</string>
+    <string name="action_silence_help">Calls show on screen without ringing or vibrating, so you can still pick up. Connected messaging apps deliver messages without notifying.</string>
+    <string name="action_allow_help">Always rings or notifies, even if another rule would block or silence it.</string>
+
+    <!-- What is screened -->
+    <string name="channel_call">Call</string>
+    <string name="channel_message">Message</string>
+    <string name="scope_both">Calls &amp; messages</string>
+    <string name="scope_calls">Calls</string>
+    <string name="scope_messages">Messages</string>
 
     <!-- Verdicts: what SpamWall does or did with a call -->
     <string name="rule_from_list">%1$s (list %2$s)</string>
-    <string name="verdict_disabled">Protection is off: it would ring.</string>
-    <string name="verdict_no_match">No rule matches: it would ring.</string>
+    <string name="reported_with_note">%1$s: %2$s</string>
+    <string name="unknown_app">a connected app</string>
+    <string name="verdict_disabled">Protection is off: it gets through.</string>
+    <string name="verdict_no_match">No rule matches: it gets through.</string>
     <string name="verdict_hidden">Hidden number: blocked.</string>
     <string name="verdict_unverified">Caller ID failed network verification: blocked.</string>
     <string name="verdict_repeated">Rang because it called again within a few minutes.</string>
@@ -42,8 +51,8 @@
     <string name="status_paused">Protection off</string>
     <string name="status_paused_text">Every call rings until you turn protection back on.</string>
     <plurals name="home_stopped_today">
-        <item quantity="one">call blocked or silenced today</item>
-        <item quantity="other">calls blocked or silenced today</item>
+        <item quantity="one">call or message blocked or silenced today</item>
+        <item quantity="other">calls and messages blocked or silenced today</item>
     </plurals>
     <string name="home_settings_title">Screening</string>
     <string name="home_recent_title">Recently blocked</string>
@@ -61,9 +70,25 @@
         <item quantity="one">If a blocked number calls again within %1$d minute, let it ring: it may be an emergency.</item>
         <item quantity="other">If a blocked number calls again within %1$d minutes, let it ring: it may be an emergency.</item>
     </plurals>
-    <string name="test_title">Test a number</string>
+    <string name="test_title">Test a number or sender</string>
     <string name="test_hint">Phone number</string>
+    <string name="test_hint_message">Phone number or sender name</string>
     <string name="test_read_as">Read as %1$s</string>
+
+    <!-- Connected apps -->
+    <string name="home_connected_title">Connected apps</string>
+    <string name="connected_disconnect">Disconnect</string>
+    <string name="connected_disconnect_title">Disconnect %1$s?</string>
+    <string name="connected_disconnect_text">It will no longer be able to use your rules or read your history. Rules it added stay in My rules.</string>
+    <string name="connect_title">Connect %1$s to SpamWall?</string>
+    <string name="connect_text">%1$s will be able to:</string>
+    <string name="connect_check">Check numbers and message senders against your rules</string>
+    <string name="connect_rules">Add rules</string>
+    <string name="connect_log">Add calls and messages it blocks to your history</string>
+    <string name="connect_history">Read your history of blocked calls and messages</string>
+    <string name="connect_revoke">You can disconnect it at any time from SpamWall\'s Home screen.</string>
+    <string name="connect_allow">Allow</string>
+    <string name="connect_deny">Don\'t allow</string>
 
     <!-- Rules -->
     <string name="rules_title">My rules</string>
@@ -77,6 +102,7 @@
     <string name="rule_kind_ends">Ends with</string>
     <string name="rule_kind_contains">Contains</string>
     <string name="rule_kind_country">Whole country</string>
+    <string name="rule_kind_sender">Sender name</string>
     <string name="rule_kind_advanced">Advanced</string>
     <string name="rule_country">Country</string>
     <string name="rule_country_search">Search by name or code</string>
@@ -89,6 +115,15 @@
     <string name="rule_digits_contains">Digits</string>
     <string name="rule_digits_contains_help">Anywhere in the number, from any country</string>
     <string name="rule_problem_not_digits">Use digits only</string>
+    <string name="rule_sender">Sender name</string>
+    <string name="rule_sender_help">As shown in your messages, e.g. AD-HDFCBK. * = any characters, ? = one. In India, *-P matches every promotional sender.</string>
+    <string name="rule_preview_sender">Matches messages from senders named %1$s. Only messaging apps you connect to SpamWall use it.</string>
+    <string name="rule_warning_sender_broad">This matches many senders, possibly banks sending one-time codes too.</string>
+    <string name="rule_summary_sender">Sender %1$s</string>
+    <string name="rule_scope_title">Applies to</string>
+    <string name="rule_scope_calls_only">Calls only</string>
+    <string name="rule_scope_messages_only">Messages only</string>
+    <string name="rule_added_by">added by %1$s</string>
     <string name="rule_preview_number">Matches only %1$s</string>
     <string name="rule_preview_starts">Matches every number starting with %1$s</string>
     <string name="rule_preview_ends">Matches every number ending with %1$s, from any country</string>
@@ -101,7 +136,7 @@
     <string name="rule_summary_contains">Contains %1$s</string>
     <string name="rule_summary_country">All of %1$s (+%2$s)</string>
     <string name="rule_pattern">Pattern</string>
-    <string name="rule_pattern_help">Include the country code. * = any digits, ? = one digit, /regex/ for advanced patterns.</string>
+    <string name="rule_pattern_help">Include the country code. * = any digits, ? = one digit, /regex/ for advanced patterns, sender:NAME for message senders.</string>
     <string name="rule_label">Note (optional)</string>
 
     <!-- Lists -->
@@ -131,14 +166,18 @@
 
     <!-- History -->
     <string name="history_title">History</string>
-    <string name="history_empty_title">No calls screened yet</string>
-    <string name="history_empty">Calls SpamWall blocks or silences will show up here.</string>
+    <string name="history_empty_title">Nothing screened yet</string>
+    <string name="history_empty">Calls and messages that SpamWall or a connected app blocks or silences will show up here.</string>
     <string name="history_clear">Clear</string>
     <string name="history_clear_confirm">Clear the whole history?</string>
     <string name="hidden_number">Hidden number</string>
+    <string name="history_via">via %1$s</string>
     <string name="history_always_allow">Always allow this number</string>
     <string name="history_always_block">Always block this number</string>
+    <string name="history_always_allow_sender">Always allow this sender</string>
+    <string name="history_always_block_sender">Always block this sender</string>
     <string name="history_copy">Copy number</string>
+    <string name="history_copy_sender">Copy sender name</string>
     <string name="history_allowed_label">Allowed from history</string>
     <string name="history_blocked_label">Blocked from history</string>
 </resources>

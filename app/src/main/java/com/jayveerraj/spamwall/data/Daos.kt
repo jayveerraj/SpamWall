@@ -14,7 +14,7 @@ interface RuleDao {
     /** Every rule that takes part in screening: enabled, and from an enabled list if it came from one. */
     @Query(
         """
-        SELECT r.id, r.pattern, r.action, r.label, l.name AS source
+        SELECT r.id, r.pattern, r.action, r.label, l.name AS source, r.scope
         FROM rules r LEFT JOIN lists l ON r.listId = l.id
         WHERE r.enabled = 1 AND (r.listId IS NULL OR l.enabled = 1)
         """
@@ -26,6 +26,9 @@ interface RuleDao {
 
     @Upsert
     suspend fun upsert(rule: Rule)
+
+    @Insert
+    suspend fun insert(rule: Rule): Long
 
     @Delete
     suspend fun delete(rule: Rule)
@@ -74,17 +77,33 @@ interface ListDao {
 @Dao
 interface HistoryDao {
     @Query("SELECT * FROM history ORDER BY time DESC LIMIT :limit")
-    fun observeRecent(limit: Int): Flow<List<CallEvent>>
+    fun observeRecent(limit: Int): Flow<List<ScreeningEvent>>
+
+    @Query("SELECT * FROM history WHERE time >= :since ORDER BY time DESC LIMIT :limit")
+    suspend fun recent(limit: Int, since: Long): List<ScreeningEvent>
 
     @Insert
-    suspend fun insert(event: CallEvent)
+    suspend fun insert(event: ScreeningEvent)
 
-    @Query("SELECT COUNT(*) FROM history WHERE digits = :digits AND time >= :since")
-    suspend fun countSince(digits: String, since: Long): Int
+    /** Calls only: a message from the same number doesn't make a call "repeated". */
+    @Query("SELECT COUNT(*) FROM history WHERE digits = :digits AND time >= :since AND time < :until AND channel = 'CALL'")
+    suspend fun countCallsBetween(digits: String, since: Long, until: Long): Int
 
     @Query("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY time DESC LIMIT :keep)")
     suspend fun trim(keep: Int)
 
     @Query("DELETE FROM history")
     suspend fun clear()
+}
+
+@Dao
+interface ConnectedAppDao {
+    @Query("SELECT * FROM connected_apps ORDER BY label COLLATE NOCASE")
+    fun observeAll(): Flow<List<ConnectedApp>>
+
+    @Upsert
+    suspend fun upsert(app: ConnectedApp)
+
+    @Query("DELETE FROM connected_apps WHERE packageName = :packageName")
+    suspend fun delete(packageName: String)
 }

@@ -6,6 +6,8 @@ local.properties
 .DS_Store
 /build
 /app/build
+/rules/build
+/client/build
 /captures
 .externalNativeBuild
 .cxx

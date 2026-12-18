@@ -35,7 +35,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jayveerraj.spamwall.R
-import com.jayveerraj.spamwall.data.CallEvent
+import com.jayveerraj.spamwall.data.ScreeningEvent
+import com.jayveerraj.spamwall.rules.Channel
 import com.jayveerraj.spamwall.rules.RuleAction
 import com.jayveerraj.spamwall.rules.RuleSpec
 import com.jayveerraj.spamwall.rules.Verdict
@@ -45,7 +46,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun HistoryScreen(model: MainViewModel, modifier: Modifier = Modifier) {
     val history by model.history.collectAsStateWithLifecycle()
-    var selected by remember { mutableStateOf<CallEvent?>(null) }
+    val appLabels by model.appLabels.collectAsStateWithLifecycle()
+    var selected by remember { mutableStateOf<ScreeningEvent?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -74,15 +76,16 @@ fun HistoryScreen(model: MainViewModel, modifier: Modifier = Modifier) {
             }
         }
         items(history, key = { it.id }) { event ->
-            CallEventCard(
+            ScreeningEventCard(
                 event,
+                appLabels,
                 modifier = Modifier.animateItem().padding(horizontal = 16.dp),
-                onClick = if (event.digits != null) ({ selected = event }) else null,
+                onClick = if (event.canMakeRule) ({ selected = event }) else null,
             )
         }
     }
 
-    selected?.let { event -> EventDialog(event, model, onDismiss = { selected = null }) }
+    selected?.let { event -> EventDialog(event, appLabels, model, onDismiss = { selected = null }) }
 
     if (confirmClear) {
         AlertDialog(
@@ -99,18 +102,23 @@ fun HistoryScreen(model: MainViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-/** One screened call; shared by the history and the home screen's recent calls. */
+/** One screened call or message; shared by the history and the home screen's recent list. */
 @Composable
-fun CallEventCard(event: CallEvent, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+fun ScreeningEventCard(
+    event: ScreeningEvent,
+    appLabels: Map<String, String>,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     val style = actionStyle(event.action)
     ElevatedCard(modifier.fillMaxWidth()) {
         ListItem(
             headlineContent = { Text(event.number.ifEmpty { stringResource(R.string.hidden_number) }) },
             supportingContent = {
                 Column {
-                    Text(verdictText(event.toVerdict()))
+                    Text(verdictText(event.toVerdict(), event.reporter?.let { appLabels[it] ?: it }))
                     Text(
-                        formatTime(event.time),
+                        eventDetails(event, appLabels),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -124,33 +132,50 @@ fun CallEventCard(event: CallEvent, modifier: Modifier = Modifier, onClick: (() 
     }
 }
 
+/** "Message · via Messages · 12 Dec, 10:30": what it was, which connected app screened it, and when. */
 @Composable
-private fun EventDialog(event: CallEvent, model: MainViewModel, onDismiss: () -> Unit) {
+private fun eventDetails(event: ScreeningEvent, appLabels: Map<String, String>): String {
+    val channel = stringResource(if (event.channel == Channel.MESSAGE) R.string.channel_message else R.string.channel_call)
+    // A reported event already names its app in the verdict.
+    val via = event.reporter
+        ?.takeIf { event.reason != VerdictReason.REPORTED }
+        ?.let { stringResource(R.string.history_via, appLabels[it] ?: it) }
+    return listOfNotNull(channel, via, formatTime(event.time)).joinToString(" · ")
+}
+
+/** True when the event names a number or sender a rule can be made for. */
+private val ScreeningEvent.canMakeRule: Boolean get() = digits != null || (channel == Channel.MESSAGE && number.isNotEmpty())
+
+private val ScreeningEvent.isSenderName: Boolean get() = digits == null && channel == Channel.MESSAGE
+
+@Composable
+private fun EventDialog(event: ScreeningEvent, appLabels: Map<String, String>, model: MainViewModel, onDismiss: () -> Unit) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val allowLabel = stringResource(R.string.history_allowed_label)
     val blockLabel = stringResource(R.string.history_blocked_label)
+    val sender = event.isSenderName
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(event.number) },
         text = {
             Column {
-                Text(verdictText(event.toVerdict()))
+                Text(verdictText(event.toVerdict(), event.reporter?.let { appLabels[it] ?: it }))
                 TextButton(onClick = {
-                    model.addNumberRule(event.number, RuleAction.ALLOW, allowLabel)
+                    model.addRuleFor(event, RuleAction.ALLOW, allowLabel)
                     onDismiss()
-                }) { Text(stringResource(R.string.history_always_allow)) }
+                }) { Text(stringResource(if (sender) R.string.history_always_allow_sender else R.string.history_always_allow)) }
                 if (event.action != RuleAction.BLOCK) {
                     TextButton(onClick = {
-                        model.addNumberRule(event.number, RuleAction.BLOCK, blockLabel)
+                        model.addRuleFor(event, RuleAction.BLOCK, blockLabel)
                         onDismiss()
-                    }) { Text(stringResource(R.string.history_always_block)) }
+                    }) { Text(stringResource(if (sender) R.string.history_always_block_sender else R.string.history_always_block)) }
                 }
                 TextButton(onClick = {
                     scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(event.number, event.number))) }
                     onDismiss()
-                }) { Text(stringResource(R.string.history_copy)) }
+                }) { Text(stringResource(if (sender) R.string.history_copy_sender else R.string.history_copy)) }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
@@ -158,8 +183,12 @@ private fun EventDialog(event: CallEvent, model: MainViewModel, onDismiss: () ->
 }
 
 /** Rebuilds enough of the original verdict to describe it with [verdictText]. */
-private fun CallEvent.toVerdict() = Verdict(
+private fun ScreeningEvent.toVerdict() = Verdict(
     action = action,
     reason = reason,
-    rule = if (reason == VerdictReason.RULE) RuleSpec(0, ruleLabel.orEmpty(), action, ruleLabel.orEmpty(), source) else null,
+    rule = if (reason == VerdictReason.RULE || reason == VerdictReason.REPORTED) {
+        RuleSpec(0, ruleLabel.orEmpty(), action, ruleLabel.orEmpty(), source)
+    } else {
+        null
+    },
 )

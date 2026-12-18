@@ -8,6 +8,7 @@ import android.telecom.Connection
 import android.telecom.TelecomManager
 import androidx.core.os.BundleCompat
 import com.jayveerraj.spamwall.SpamWallApp
+import com.jayveerraj.spamwall.rules.Channel
 import com.jayveerraj.spamwall.rules.RuleAction
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -40,7 +41,7 @@ class SpamCallScreeningService : CallScreeningService() {
         }
         graph.appScope.launch {
             val evaluation = withTimeoutOrNull(DECISION_TIMEOUT_MS) {
-                runCatching { graph.screener.evaluate(details.callerNumber(), details.verificationFailed()) }.getOrNull()
+                runCatching { graph.screener.evaluate(Channel.CALL, details.callerNumber(), details.verificationFailed()) }.getOrNull()
             }
             answer(evaluation?.verdict?.action ?: RuleAction.ALLOW)
             fallback.cancel()

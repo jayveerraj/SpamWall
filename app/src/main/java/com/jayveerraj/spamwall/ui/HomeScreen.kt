@@ -46,12 +46,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -84,7 +91,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jayveerraj.spamwall.R
-import com.jayveerraj.spamwall.data.CallEvent
+import com.jayveerraj.spamwall.data.ConnectedApp
+import com.jayveerraj.spamwall.data.ScreeningEvent
+import com.jayveerraj.spamwall.rules.Channel
 import com.jayveerraj.spamwall.rules.RuleAction
 import com.jayveerraj.spamwall.rules.ScreeningSettings
 import com.jayveerraj.spamwall.screening.Evaluation
@@ -97,8 +106,10 @@ private const val RECENT_COUNT = 3
 @Composable
 fun HomeScreen(model: MainViewModel, modifier: Modifier = Modifier, onShowHistory: () -> Unit = {}) {
     val settings by model.settings.collectAsStateWithLifecycle()
-    val ruleSet by model.ruleSet.collectAsStateWithLifecycle()
+    val ruleSets by model.ruleSets.collectAsStateWithLifecycle()
     val history by model.history.collectAsStateWithLifecycle()
+    val appLabels by model.appLabels.collectAsStateWithLifecycle()
+    val connectedApps by model.connectedApps.collectAsStateWithLifecycle()
     val stoppedToday = remember(history) {
         val startOfDay = LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
         history.count { it.time >= startOfDay && it.action != RuleAction.ALLOW }
@@ -106,12 +117,13 @@ fun HomeScreen(model: MainViewModel, modifier: Modifier = Modifier, onShowHistor
 
     Column(modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
         ScreenTitle(stringResource(R.string.app_name))
-        StatusCard(protectionOn = settings.enabled, ruleCount = ruleSet?.size ?: 0, stoppedToday = stoppedToday)
+        StatusCard(protectionOn = settings.enabled, ruleCount = ruleSets?.size ?: 0, stoppedToday = stoppedToday)
         SectionTitle(stringResource(R.string.home_settings_title))
         QuickToggles(settings, model::updateSettings)
         Spacer(Modifier.height(16.dp))
         NumberTester(model)
-        RecentlyBlocked(history.take(RECENT_COUNT), onShowHistory)
+        ConnectedApps(connectedApps, onDisconnect = model::disconnect)
+        RecentlyBlocked(history.take(RECENT_COUNT), appLabels, onShowHistory)
     }
 }
 
@@ -378,17 +390,18 @@ private fun ToggleTile(toggle: QuickToggle, onToggled: () -> Unit, modifier: Mod
 @Composable
 private fun NumberTester(model: MainViewModel) {
     val settings by model.settings.collectAsStateWithLifecycle()
-    val ruleSet by model.ruleSet.collectAsStateWithLifecycle()
+    val ruleSets by model.ruleSets.collectAsStateWithLifecycle()
     var number by rememberSaveable { mutableStateOf("") }
+    var channel by rememberSaveable { mutableStateOf(Channel.CALL) }
     var result by remember { mutableStateOf<Evaluation?>(null) }
     // The last result stays in place while its panel collapses, so it can animate out.
     var showResult by remember { mutableStateOf(false) }
 
-    LaunchedEffect(number, settings, ruleSet) {
+    LaunchedEffect(number, channel, settings, ruleSets) {
         if (number.isBlank()) {
             showResult = false
         } else {
-            result = model.test(number)
+            result = model.test(channel, number)
             showResult = true
         }
     }
@@ -400,15 +413,32 @@ private fun NumberTester(model: MainViewModel) {
     ) {
         Column(Modifier.padding(16.dp)) {
             Text(stringResource(R.string.test_title), style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(
-                value = number,
-                onValueChange = { number = it },
-                label = { Text(stringResource(R.string.test_hint)) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.small,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Channel.entries.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = channel == option,
+                        onClick = { channel = option },
+                        shape = SegmentedButtonDefaults.itemShape(index, Channel.entries.size),
+                    ) {
+                        Text(stringResource(if (option == Channel.CALL) R.string.channel_call else R.string.channel_message))
+                    }
+                }
+            }
+            // A new key resets the field so it picks up the other keyboard type.
+            key(channel) {
+                OutlinedTextField(
+                    value = number,
+                    onValueChange = { number = it },
+                    label = { Text(stringResource(if (channel == Channel.CALL) R.string.test_hint else R.string.test_hint_message)) },
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.small,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (channel == Channel.CALL) KeyboardType.Phone else KeyboardType.Ascii,
+                        autoCorrectEnabled = false,
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            }
             AnimatedVisibility(
                 visible = showResult,
                 enter = fadeIn() + expandVertically(),
@@ -425,9 +455,9 @@ private fun TestResult(evaluation: Evaluation) {
     Column(Modifier.padding(top = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ActionPill(evaluation.verdict.action, strong = true)
-            evaluation.number?.let {
+            evaluation.display?.let {
                 Text(
-                    stringResource(R.string.test_read_as, it.display),
+                    stringResource(R.string.test_read_as, it),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -437,8 +467,48 @@ private fun TestResult(evaluation: Evaluation) {
     }
 }
 
+/** Apps the user allowed to use SpamWall, each with a way to take that back. Hidden while there are none. */
 @Composable
-private fun RecentlyBlocked(events: List<CallEvent>, onShowHistory: () -> Unit) {
+private fun ConnectedApps(apps: List<ConnectedApp>, onDisconnect: (ConnectedApp) -> Unit) {
+    if (apps.isEmpty()) return
+    var confirming by remember { mutableStateOf<ConnectedApp?>(null) }
+
+    SectionTitle(stringResource(R.string.home_connected_title))
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        apps.forEach { app ->
+            key(app.packageName) {
+                ElevatedCard(Modifier.fillMaxWidth()) {
+                    ListItem(
+                        headlineContent = { Text(app.label) },
+                        supportingContent = { Text(app.packageName) },
+                        trailingContent = {
+                            TextButton(onClick = { confirming = app }) { Text(stringResource(R.string.connected_disconnect)) }
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
+            }
+        }
+    }
+
+    confirming?.let { app ->
+        AlertDialog(
+            onDismissRequest = { confirming = null },
+            title = { Text(stringResource(R.string.connected_disconnect_title, app.label)) },
+            text = { Text(stringResource(R.string.connected_disconnect_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDisconnect(app)
+                    confirming = null
+                }) { Text(stringResource(R.string.connected_disconnect)) }
+            },
+            dismissButton = { TextButton(onClick = { confirming = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun RecentlyBlocked(events: List<ScreeningEvent>, appLabels: Map<String, String>, onShowHistory: () -> Unit) {
     if (events.isEmpty()) return
     Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp),
@@ -453,7 +523,7 @@ private fun RecentlyBlocked(events: List<CallEvent>, onShowHistory: () -> Unit) 
     }
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         events.forEach { event ->
-            key(event.id) { CallEventCard(event, onClick = onShowHistory) }
+            key(event.id) { ScreeningEventCard(event, appLabels, onClick = onShowHistory) }
         }
     }
 }

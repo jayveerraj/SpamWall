@@ -42,7 +42,7 @@ class ListSyncer(private val db: SpamWallDatabase) {
                 db.withTransaction {
                     db.rules().deleteForList(list.id)
                     db.rules().insertAll(parsed.rules.map {
-                        Rule(pattern = it.pattern, action = it.action, label = it.label, listId = list.id, createdAt = now)
+                        Rule(pattern = it.pattern, action = it.action, label = it.label, listId = list.id, createdAt = now, scope = it.scope)
                     })
                     db.lists().updateSynced(list.id, result.etag, now, error, parsed.rules.size, parsed.skipped)
                 }

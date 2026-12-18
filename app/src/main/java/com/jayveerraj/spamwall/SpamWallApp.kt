@@ -2,9 +2,10 @@ package com.jayveerraj.spamwall
 
 import android.app.Application
 import android.content.Context
+import com.jayveerraj.spamwall.api.Connections
 import com.jayveerraj.spamwall.data.SettingsStore
 import com.jayveerraj.spamwall.data.SpamWallDatabase
-import com.jayveerraj.spamwall.rules.RuleSet
+import com.jayveerraj.spamwall.rules.RuleSets
 import com.jayveerraj.spamwall.screening.Screener
 import com.jayveerraj.spamwall.sync.ListSyncWorker
 import com.jayveerraj.spamwall.sync.ListSyncer
@@ -18,17 +19,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 class SpamWallApp : Application() {
-    lateinit var graph: AppGraph
-        private set
+    /** Created on first use: connected apps can call the API provider before [onCreate] has run. */
+    val graph: AppGraph by lazy { AppGraph(this) }
 
     override fun onCreate() {
         super.onCreate()
-        graph = AppGraph(this)
+        graph
         ListSyncWorker.scheduleDaily(this)
     }
 }
 
-/** The app's long-lived objects, shared by the UI, the screening service and the sync worker. */
+/** The app's long-lived objects, shared by the UI, the screening service, the API and the sync worker. */
 class AppGraph(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db = SpamWallDatabase.create(context)
@@ -36,10 +37,11 @@ class AppGraph(context: Context) {
     val syncer = ListSyncer(db)
 
     /** Active rules, recompiled whenever a rule or list changes, so a call never waits for compilation. */
-    val ruleSet: StateFlow<RuleSet?> = db.rules().observeActive()
-        .map { RuleSet.compile(it) }
+    val ruleSets: StateFlow<RuleSets?> = db.rules().observeActive()
+        .map { RuleSets.compile(it) }
         .flowOn(Dispatchers.Default)
         .stateIn(appScope, SharingStarted.Eagerly, null)
 
-    val screener = Screener(context, db, settings, ruleSet)
+    val screener = Screener(context, db, settings, ruleSets)
+    val connections = Connections(context, db, appScope)
 }

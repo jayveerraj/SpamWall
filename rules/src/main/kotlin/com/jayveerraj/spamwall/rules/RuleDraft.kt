@@ -48,24 +48,25 @@ object Countries {
 }
 
 /** The kinds of rule the editor offers, from the simplest to the raw pattern syntax. */
-enum class RuleKind { NUMBER, STARTS_WITH, ENDS_WITH, CONTAINS, COUNTRY, ADVANCED }
+enum class RuleKind { NUMBER, STARTS_WITH, ENDS_WITH, CONTAINS, COUNTRY, SENDER, ADVANCED }
 
 /** Why a [RuleDraft] can't be saved yet. */
 enum class DraftProblem { NO_DIGITS, NOT_DIGITS, NO_COUNTRY, INVALID_PATTERN }
 
 /**
  * What the rule editor shows: a [kind] of match, the [country] and the digits the user typed in
- * [input] (or the raw pattern for [RuleKind.ADVANCED]). Saved as a [NumberPattern] string, so
- * rules written by hand, imported from lists or built here all work the same way.
+ * [input] (the sender name for [RuleKind.SENDER], the raw pattern for [RuleKind.ADVANCED]). Saved
+ * as a [RulePattern] string, so rules written by hand, imported from lists or built here all work
+ * the same way.
  */
 data class RuleDraft(val kind: RuleKind, val country: Country? = null, val input: String = "") {
     val usesCountry: Boolean get() = kind == RuleKind.NUMBER || kind == RuleKind.STARTS_WITH || kind == RuleKind.COUNTRY
-    val usesDigits: Boolean get() = kind != RuleKind.COUNTRY && kind != RuleKind.ADVANCED
+    val usesDigits: Boolean get() = kind != RuleKind.COUNTRY && kind != RuleKind.SENDER && kind != RuleKind.ADVANCED
 
     val problem: DraftProblem? get() = when {
-        kind == RuleKind.ADVANCED -> when {
+        kind == RuleKind.ADVANCED || kind == RuleKind.SENDER -> when {
             input.isBlank() -> DraftProblem.NO_DIGITS
-            !NumberPattern.isValid(input) -> DraftProblem.INVALID_PATTERN
+            !RulePattern.isValid(rawPattern()) -> DraftProblem.INVALID_PATTERN
             else -> null
         }
         usesDigits && input.any { !it.isDigit() && it !in FORMATTING } -> DraftProblem.NOT_DIGITS
@@ -83,12 +84,21 @@ data class RuleDraft(val kind: RuleKind, val country: Country? = null, val input
             RuleKind.ENDS_WITH -> "*" + body()
             RuleKind.CONTAINS -> "*" + body() + "*"
             RuleKind.COUNTRY -> "+${country!!.code}*"
-            RuleKind.ADVANCED -> input.trim()
+            RuleKind.SENDER, RuleKind.ADVANCED -> rawPattern()
         }
     }
 
-    /** The digits the rule is about, as the user would read them: `+91 140` for "starts with +91 140". */
-    fun shown(): String? = toPattern()?.trim('*')
+    /**
+     * What the rule is about, as the user would read it: `+91 140` for "starts with +91 140",
+     * `*-P` for the sender name pattern `sender:*-P`.
+     */
+    fun shown(): String? {
+        val pattern = toPattern() ?: return null
+        return if (kind == RuleKind.SENDER) pattern.substring(SenderPattern.PREFIX.length) else pattern.trim('*')
+    }
+
+    private fun rawPattern(): String =
+        if (kind == RuleKind.SENDER) SenderPattern.PREFIX + SenderId.normalize(input) else input.trim()
 
     private val typedInternational: Boolean
         get() = input.trim().let { it.startsWith('+') || it.startsWith("00") }
@@ -131,6 +141,10 @@ data class RuleDraft(val kind: RuleKind, val country: Country? = null, val input
         fun fromPattern(pattern: String, homeIso: String? = null): RuleDraft {
             val advanced = RuleDraft(RuleKind.ADVANCED, input = pattern)
             val trimmed = pattern.trim()
+            if (SenderPattern.isSenderPattern(trimmed)) {
+                val sender = RuleDraft(RuleKind.SENDER, input = trimmed.substring(SenderPattern.PREFIX.length).trim())
+                return if (sender.problem == null) sender else advanced
+            }
             if (trimmed.startsWith('/')) return advanced
             val cleaned = trimmed.filterNot { it in FORMATTING }
             if (cleaned.any { !it.isDigit() && it != '*' }) return advanced

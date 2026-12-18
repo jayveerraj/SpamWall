@@ -21,3 +21,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "SpamWall"
 include(":app")
+include(":rules")
+include(":client")

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Only used to download the rule lists the user subscribes to. Screening itself is offline. -->
     <uses-permission android:name="android.permission.INTERNET" />
@@ -30,5 +31,25 @@
                 <action android:name="android.telecom.CallScreeningService" />
             </intent-filter>
         </service>
+
+        <!-- Lets apps the user approved (a dialer, a messaging app...) use SpamWall's rules and history.
+             No permission on purpose: every call checks the caller against the user's approvals. -->
+        <provider
+            android:name=".api.ApiProvider"
+            android:authorities="com.jayveerraj.spamwall.api"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+
+        <!-- Where those apps ask the user for approval. -->
+        <activity
+            android:name=".api.ConnectAppActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/Theme.SpamWall.Translucent">
+            <intent-filter>
+                <action android:name="com.jayveerraj.spamwall.action.REQUEST_ACCESS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

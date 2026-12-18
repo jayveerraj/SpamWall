@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,15 +58,18 @@ import com.jayveerraj.spamwall.data.Rule
 import com.jayveerraj.spamwall.rules.Countries
 import com.jayveerraj.spamwall.rules.Country
 import com.jayveerraj.spamwall.rules.DraftProblem
-import com.jayveerraj.spamwall.rules.NumberPattern
 import com.jayveerraj.spamwall.rules.RuleAction
 import com.jayveerraj.spamwall.rules.RuleDraft
 import com.jayveerraj.spamwall.rules.RuleKind
+import com.jayveerraj.spamwall.rules.RulePattern
+import com.jayveerraj.spamwall.rules.RuleScope
+import com.jayveerraj.spamwall.rules.SenderPattern
 import java.util.Locale
 
 @Composable
 fun RulesScreen(model: MainViewModel, modifier: Modifier = Modifier) {
     val rules by model.ownRules.collectAsStateWithLifecycle()
+    val appLabels by model.appLabels.collectAsStateWithLifecycle()
     val homeIso = remember { model.homeCountryIso() }
     var editing by remember { mutableStateOf<Rule?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -91,6 +95,7 @@ fun RulesScreen(model: MainViewModel, modifier: Modifier = Modifier) {
                 RuleCard(
                     rule = rule,
                     homeIso = homeIso,
+                    addedBy = rule.addedBy?.let { appLabels[it] ?: it },
                     onClick = { editing = rule },
                     onEnabledChange = { model.saveRule(rule.copy(enabled = it)) },
                     modifier = Modifier.animateItem().padding(horizontal = 16.dp),
@@ -130,6 +135,7 @@ fun RulesScreen(model: MainViewModel, modifier: Modifier = Modifier) {
 private fun RuleCard(
     rule: Rule,
     homeIso: String?,
+    addedBy: String?,
     onClick: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -139,12 +145,19 @@ private fun RuleCard(
     val iconContainer by animateColorAsState(if (rule.enabled) style.container else colors.surfaceContainerHighest, label = "ruleIconContainer")
     val iconContent by animateColorAsState(if (rule.enabled) style.content else colors.onSurfaceVariant, label = "ruleIconContent")
     val summary = ruleSummary(rule.pattern, homeIso)
+    val scope = when (rule.scope) {
+        RuleScope.BOTH -> null
+        RuleScope.CALLS -> stringResource(R.string.rule_scope_calls_only)
+        // Sender names only ever match messages, so saying it adds nothing.
+        RuleScope.MESSAGES -> stringResource(R.string.rule_scope_messages_only).takeUnless { SenderPattern.isSenderPattern(rule.pattern) }
+    }
+    val author = addedBy?.let { stringResource(R.string.rule_added_by, it) }
     ElevatedCard(modifier.fillMaxWidth()) {
         ListItem(
             headlineContent = { Text(rule.label.ifBlank { summary }) },
             supportingContent = {
-                val what = if (rule.label.isBlank()) "" else "$summary · "
-                Text(what + actionLabel(rule.action))
+                val what = summary.takeIf { rule.label.isNotBlank() }
+                Text(listOfNotNull(what, actionLabel(rule.action), scope, author).joinToString(" · "))
             },
             leadingContent = { TintedIcon(style.icon, iconContainer, iconContent) },
             trailingContent = { Switch(checked = rule.enabled, onCheckedChange = onEnabledChange) },
@@ -164,7 +177,8 @@ private fun ruleSummary(pattern: String, homeIso: String?): String {
         RuleKind.STARTS_WITH -> stringResource(R.string.rule_summary_starts, shown)
         RuleKind.ENDS_WITH -> stringResource(R.string.rule_summary_ends, shown)
         RuleKind.CONTAINS -> stringResource(R.string.rule_summary_contains, shown)
-        RuleKind.COUNTRY -> stringResource(R.string.rule_summary_country, countryNames(draft.country!!), draft.country.code)
+        RuleKind.COUNTRY -> draft.country!!.let { stringResource(R.string.rule_summary_country, countryNames(it), it.code) }
+        RuleKind.SENDER -> stringResource(R.string.rule_summary_sender, shown)
         RuleKind.ADVANCED -> pattern
     }
 }
@@ -193,9 +207,11 @@ private fun RuleDialog(
     val startsAdvanced = start.kind == RuleKind.ADVANCED
     var kind by remember { mutableStateOf(start.kind) }
     var country by remember { mutableStateOf(start.country ?: home) }
-    var digits by remember { mutableStateOf(if (startsAdvanced) "" else start.input) }
+    var digits by remember { mutableStateOf(if (startsAdvanced || start.kind == RuleKind.SENDER) "" else start.input) }
+    var sender by remember { mutableStateOf(if (start.kind == RuleKind.SENDER) start.input else "") }
     var advanced by remember { mutableStateOf(if (startsAdvanced) start.input else "") }
     var action by remember { mutableStateOf(initial?.action ?: RuleAction.BLOCK) }
+    var scope by remember { mutableStateOf(initial?.scope ?: RuleScope.BOTH) }
     var label by remember { mutableStateOf(initial?.label.orEmpty()) }
 
     val draft = RuleDraft(
@@ -203,6 +219,7 @@ private fun RuleDialog(
         country = country,
         input = when (kind) {
             RuleKind.ADVANCED -> advanced
+            RuleKind.SENDER -> sender
             RuleKind.COUNTRY -> ""
             else -> digits
         },
@@ -210,7 +227,7 @@ private fun RuleDialog(
     val unchanged = remember { draft }
     val problem = draft.problem
     val advancedError = remember(advanced) {
-        if (advanced.isBlank()) null else runCatching { NumberPattern.parse(advanced) }.exceptionOrNull()?.message
+        if (advanced.isBlank()) null else runCatching { RulePattern.parse(advanced) }.exceptionOrNull()?.message
     }
 
     AlertDialog(
@@ -260,6 +277,21 @@ private fun RuleDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                if (kind == RuleKind.SENDER) {
+                    OutlinedTextField(
+                        value = sender,
+                        onValueChange = { sender = it },
+                        label = { Text(stringResource(R.string.rule_sender)) },
+                        supportingText = { Text(stringResource(R.string.rule_sender_help)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Ascii,
+                            capitalization = KeyboardCapitalization.Characters,
+                            autoCorrectEnabled = false,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (kind == RuleKind.ADVANCED) {
                     OutlinedTextField(
                         value = advanced,
@@ -273,6 +305,24 @@ private fun RuleDialog(
                     )
                 } else if (problem == null) {
                     RulePreview(draft, home, action)
+                }
+
+                // Sender names only ever match messages.
+                if (kind != RuleKind.SENDER) {
+                    Text(
+                        stringResource(R.string.rule_scope_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                        RuleScope.entries.forEachIndexed { index, option ->
+                            SegmentedButton(
+                                selected = scope == option,
+                                onClick = { scope = option },
+                                shape = SegmentedButtonDefaults.itemShape(index, RuleScope.entries.size),
+                            ) { Text(scopeLabel(option)) }
+                        }
+                    }
                 }
 
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -311,7 +361,8 @@ private fun RuleDialog(
                     // Untouched rules keep their pattern exactly as written, even if the editor would format it differently.
                     val pattern = if (initial != null && draft == unchanged) initial.pattern else draft.toPattern() ?: return@TextButton
                     val base = initial ?: Rule(pattern = "", action = action)
-                    onSave(base.copy(pattern = pattern.trim(), action = action, label = label.trim()))
+                    val savedScope = if (kind == RuleKind.SENDER) RuleScope.MESSAGES else scope
+                    onSave(base.copy(pattern = pattern.trim(), action = action, label = label.trim(), scope = savedScope))
                 },
             ) { Text(stringResource(R.string.save)) }
         },
@@ -334,7 +385,8 @@ private fun RulePreview(draft: RuleDraft, home: Country?, action: RuleAction) {
         RuleKind.STARTS_WITH -> stringResource(R.string.rule_preview_starts, shown)
         RuleKind.ENDS_WITH -> stringResource(R.string.rule_preview_ends, shown)
         RuleKind.CONTAINS -> stringResource(R.string.rule_preview_contains, shown)
-        RuleKind.COUNTRY -> stringResource(R.string.rule_preview_country, countryNames(draft.country!!), draft.country.code)
+        RuleKind.COUNTRY -> draft.country!!.let { stringResource(R.string.rule_preview_country, countryNames(it), it.code) }
+        RuleKind.SENDER -> stringResource(R.string.rule_preview_sender, shown)
         RuleKind.ADVANCED -> return
     }
     val restrictive = action != RuleAction.ALLOW
@@ -343,6 +395,8 @@ private fun RulePreview(draft: RuleDraft, home: Country?, action: RuleAction) {
         draft.kind == RuleKind.COUNTRY && home != null && draft.country?.code == home.code -> stringResource(R.string.rule_warning_home)
         (draft.kind == RuleKind.ENDS_WITH || draft.kind == RuleKind.CONTAINS) && shown.length < MIN_LOOSE_DIGITS ->
             stringResource(R.string.rule_warning_few_digits)
+        draft.kind == RuleKind.SENDER && shown.count { it != '*' && it != '?' } < MIN_SENDER_CHARACTERS ->
+            stringResource(R.string.rule_warning_sender_broad)
         else -> null
     }
     Surface(
@@ -361,6 +415,18 @@ private fun RulePreview(draft: RuleDraft, home: Country?, action: RuleAction) {
 
 /** Fewer digits than this at the end of or anywhere in a number match a large share of all calls. */
 private const val MIN_LOOSE_DIGITS = 3
+
+/** A sender pattern with fewer fixed characters than this (like `*-P` or `*`) matches many senders. */
+private const val MIN_SENDER_CHARACTERS = 3
+
+@Composable
+private fun scopeLabel(scope: RuleScope): String = stringResource(
+    when (scope) {
+        RuleScope.BOTH -> R.string.scope_both
+        RuleScope.CALLS -> R.string.scope_calls
+        RuleScope.MESSAGES -> R.string.scope_messages
+    }
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -418,6 +484,7 @@ private fun kindLabel(kind: RuleKind): String = stringResource(
         RuleKind.ENDS_WITH -> R.string.rule_kind_ends
         RuleKind.CONTAINS -> R.string.rule_kind_contains
         RuleKind.COUNTRY -> R.string.rule_kind_country
+        RuleKind.SENDER -> R.string.rule_kind_sender
         RuleKind.ADVANCED -> R.string.rule_kind_advanced
     }
 )
