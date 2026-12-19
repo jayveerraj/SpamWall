@@ -1,5 +1,8 @@
 package com.jayveerraj.spamwall.rules
 
+import java.time.Instant
+import java.time.ZoneId
+
 data class ScreeningSettings(
     val enabled: Boolean = true,
     /** Block callers that hide their number. */
@@ -14,6 +17,8 @@ data class ScreeningSettings(
      * like a `*` rule. Only applies to an [Incoming.notInContacts] call.
      */
     val unknownCallers: RuleAction = RuleAction.ALLOW,
+    /** Makes [unknownCallers] stricter at night or on demand. */
+    val quietHours: QuietHours = QuietHours(),
 )
 
 /** A call or message to screen. */
@@ -30,7 +35,7 @@ data class Incoming(
     /**
      * Calls only: the caller is known not to be in the contacts, as for every call Android hands
      * to the screening service. Connected apps can't tell, so [ScreeningSettings.unknownCallers]
-     * never applies to their checks.
+     * and [ScreeningSettings.quietHours] never apply to their checks.
      */
     val notInContacts: Boolean = false,
 ) {
@@ -48,9 +53,12 @@ data class Incoming(
 /**
  * [UNKNOWN]: silenced or blocked by [ScreeningSettings.unknownCallers].
  * [REPORTED]: decided by a connected app (e.g. a messaging app) and reported to SpamWall's history.
+ * [QUIET_HOURS]: silenced or blocked by [ScreeningSettings.quietHours], stricter than [UNKNOWN] would be.
+ * [OTHER]: never decided by SpamWall; what a connected app reads for a reason added in a newer
+ * SpamWall than its own copy of this library knows.
  */
 enum class VerdictReason {
-    DISABLED, NO_MATCH, RULE, HIDDEN, UNVERIFIED, REPEATED, REPORTED, UNKNOWN;
+    DISABLED, NO_MATCH, RULE, HIDDEN, UNVERIFIED, REPEATED, REPORTED, UNKNOWN, QUIET_HOURS, OTHER;
 
     companion object {
         fun parse(text: String?): VerdictReason? = entries.firstOrNull { it.name.equals(text?.trim(), ignoreCase = true) }
@@ -64,13 +72,19 @@ data class Verdict(
 )
 
 object ScreeningPolicy {
-    fun decide(incoming: Incoming, settings: ScreeningSettings, rules: RuleSets): Verdict {
+    /** [now] and [zone] tell whether [ScreeningSettings.quietHours] apply. */
+    @JvmOverloads
+    fun decide(
+        incoming: Incoming,
+        settings: ScreeningSettings,
+        rules: RuleSets,
+        now: Instant = Instant.now(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Verdict {
         if (!settings.enabled) return Verdict(RuleAction.ALLOW, VerdictReason.DISABLED)
 
         val isCall = incoming.channel == Channel.CALL
-        val unknown = settings.unknownCallers
-            .takeIf { isCall && incoming.notInContacts && it != RuleAction.ALLOW }
-            ?.let { Verdict(it, VerdictReason.UNKNOWN) }
+        val unknown = if (isCall && incoming.notInContacts) unknownCallers(settings, now, zone) else null
         val channelRules = rules.forChannel(incoming.channel)
         val rule = when {
             incoming.sender != null -> channelRules.matchSender(incoming.sender)
@@ -92,5 +106,22 @@ object ScreeningPolicy {
             return Verdict(RuleAction.ALLOW, VerdictReason.REPEATED, rule)
         }
         return verdict
+    }
+
+    /** The unknown-callers setting, or quiet hours while they apply and are stricter; null when unknown callers ring. */
+    private fun unknownCallers(settings: ScreeningSettings, now: Instant, zone: ZoneId): Verdict? {
+        val usual = settings.unknownCallers
+        val quiet = settings.quietHours.action
+        return when {
+            strictness(quiet) > strictness(usual) && settings.quietHours.isActive(now, zone) -> Verdict(quiet, VerdictReason.QUIET_HOURS)
+            usual != RuleAction.ALLOW -> Verdict(usual, VerdictReason.UNKNOWN)
+            else -> null
+        }
+    }
+
+    private fun strictness(action: RuleAction): Int = when (action) {
+        RuleAction.ALLOW -> 0
+        RuleAction.SILENCE -> 1
+        RuleAction.BLOCK -> 2
     }
 }

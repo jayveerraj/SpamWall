@@ -65,7 +65,7 @@ class ApiProvider : ContentProvider() {
         val verdict = evaluation.verdict
         return Bundle().apply {
             putString(C.EXTRA_ACTION, C.wire(verdict.action))
-            putString(C.EXTRA_REASON, C.wire(verdict.reason))
+            putString(C.EXTRA_REASON, C.wireReason(verdict.reason, args.clientApi()))
             putString(C.EXTRA_LABEL, verdict.rule?.let { it.label.ifBlank { it.pattern } })
             putString(C.EXTRA_SOURCE, verdict.rule?.source)
             putString(C.EXTRA_DISPLAY, evaluation.display)
@@ -96,20 +96,24 @@ class ApiProvider : ContentProvider() {
     private suspend fun history(graph: AppGraph, args: Bundle): Bundle {
         val limit = args.getInt(C.EXTRA_LIMIT, DEFAULT_HISTORY).coerceIn(1, C.MAX_HISTORY)
         val events = graph.db.history().recent(limit, args.getLong(C.EXTRA_SINCE, 0))
-        return Bundle().apply { putParcelableArrayList(C.EXTRA_EVENTS, ArrayList(events.map { it.toBundle() })) }
+        val clientApi = args.clientApi()
+        return Bundle().apply { putParcelableArrayList(C.EXTRA_EVENTS, ArrayList(events.map { it.toBundle(clientApi) })) }
     }
 
-    private fun ScreeningEvent.toBundle() = Bundle().apply {
+    private fun ScreeningEvent.toBundle(clientApi: Int) = Bundle().apply {
         putLong(C.EXTRA_ID, id)
         putLong(C.EXTRA_TIME, time)
         putString(C.EXTRA_CHANNEL, C.wire(channel))
         putString(C.EXTRA_ADDRESS, number)
         putString(C.EXTRA_ACTION, C.wire(action))
-        putString(C.EXTRA_REASON, C.wire(reason))
+        putString(C.EXTRA_REASON, C.wireReason(reason, clientApi))
         putString(C.EXTRA_LABEL, ruleLabel)
         putString(C.EXTRA_SOURCE, source)
         putString(C.EXTRA_REPORTER, reporter)
     }
+
+    /** API version of the client library the caller was built with; clients before version 2 didn't send it. */
+    private fun Bundle.clientApi(): Int = getInt(C.EXTRA_API_VERSION, 1)
 
     private fun Bundle.channel(): Channel =
         Channel.parse(getString(C.EXTRA_CHANNEL)) ?: throw IllegalArgumentException("Unknown channel ${getString(C.EXTRA_CHANNEL)}")

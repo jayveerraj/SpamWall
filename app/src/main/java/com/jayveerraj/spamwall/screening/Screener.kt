@@ -17,6 +17,8 @@ import com.jayveerraj.spamwall.rules.VerdictReason
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 
 data class Evaluation(val incoming: Incoming, val verdict: Verdict) {
@@ -64,7 +66,7 @@ class Screener(
             }
             Channel.MESSAGE -> Incoming.message(raw, ::toE164)
         }
-        return Evaluation(incoming, ScreeningPolicy.decide(incoming, current, ruleSets.filterNotNull().first()))
+        return Evaluation(incoming, ScreeningPolicy.decide(incoming, current, ruleSets.filterNotNull().first(), Instant.now(), ZoneId.systemDefault()))
     }
 
     /** Adds [evaluation] to the history unless it simply let the call or message through. */

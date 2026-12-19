@@ -5,6 +5,82 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+
+class QuietHoursTest {
+    // 18 December 2026 is a Friday.
+    private fun friday(hour: Int, minute: Int = 0) = LocalDateTime.of(2026, 12, 18, hour, minute)
+    private fun saturday(hour: Int, minute: Int = 0) = friday(hour, minute).plusDays(1)
+    private fun night(vararg days: DayOfWeek) =
+        QuietHours(scheduled = true, start = LocalTime.of(22, 0), end = LocalTime.of(7, 0), days = days.toSet())
+
+    @Test
+    fun `a window crossing midnight covers both sides of it`() {
+        val everyDay = night(*DayOfWeek.entries.toTypedArray())
+        assertEquals(DayOfWeek.FRIDAY, friday(0).dayOfWeek)
+        assertTrue(everyDay.covers(friday(22, 0)))
+        assertTrue(everyDay.covers(friday(23, 59)))
+        assertTrue(everyDay.covers(saturday(0, 0)))
+        assertTrue(everyDay.covers(saturday(6, 59)))
+        assertFalse(everyDay.covers(saturday(7, 0)))
+        assertFalse(everyDay.covers(friday(12, 0)))
+        assertFalse(everyDay.covers(friday(21, 59)))
+    }
+
+    @Test
+    fun `a window belongs to the day it starts on`() {
+        val fridayNight = night(DayOfWeek.FRIDAY)
+        assertTrue(fridayNight.covers(saturday(3, 0)))
+        assertFalse(fridayNight.covers(saturday(7, 0)))
+        // Friday early morning is Thursday night's window, Saturday evening Saturday's.
+        assertFalse(fridayNight.covers(friday(3, 0)))
+        assertFalse(fridayNight.covers(saturday(22, 30)))
+
+        val saturdayNight = night(DayOfWeek.SATURDAY)
+        assertFalse(saturdayNight.covers(saturday(3, 0)))
+        assertTrue(saturdayNight.covers(saturday(22, 0)))
+        // Sunday wraps round to Monday.
+        assertTrue(night(DayOfWeek.SUNDAY).covers(friday(3, 0).plusDays(3)))
+    }
+
+    @Test
+    fun `a window within one day ends at its end time`() {
+        val afternoon = QuietHours(scheduled = true, start = LocalTime.of(13, 0), end = LocalTime.of(15, 30), days = setOf(DayOfWeek.FRIDAY))
+        assertTrue(afternoon.covers(friday(13, 0)))
+        assertFalse(afternoon.covers(friday(15, 30)))
+        assertFalse(afternoon.covers(saturday(14, 0)))
+    }
+
+    @Test
+    fun `equal start and end last a whole day from the start`() {
+        val allDay = QuietHours(scheduled = true, start = LocalTime.of(8, 0), end = LocalTime.of(8, 0), days = setOf(DayOfWeek.FRIDAY))
+        assertFalse(allDay.covers(friday(7, 59)))
+        assertTrue(allDay.covers(friday(8, 0)))
+        assertTrue(allDay.covers(friday(23, 59)))
+        assertTrue(allDay.covers(saturday(7, 59)))
+        assertFalse(allDay.covers(saturday(8, 0)))
+        val midnight = QuietHours(scheduled = true, start = LocalTime.MIDNIGHT, end = LocalTime.MIDNIGHT, days = setOf(DayOfWeek.SATURDAY))
+        assertFalse(midnight.covers(friday(23, 59)))
+        assertTrue(midnight.covers(saturday(0, 0)))
+        assertTrue(midnight.covers(saturday(23, 59)))
+    }
+
+    @Test
+    fun `the schedule uses the given time zone and quiet now applies at any time`() {
+        val fridayNight = night(DayOfWeek.FRIDAY)
+        // 17:00 UTC is 22:30 in India.
+        val instant = friday(17, 0).toInstant(ZoneOffset.UTC)
+        assertTrue(fridayNight.isActive(instant, ZoneId.of("Asia/Kolkata")))
+        assertFalse(fridayNight.isActive(instant, ZoneOffset.UTC))
+        assertFalse(fridayNight.copy(scheduled = false).isActive(instant, ZoneId.of("Asia/Kolkata")))
+        assertTrue(QuietHours(manual = true).isActive(instant, ZoneOffset.UTC))
+    }
+}
 
 class NumberPatternTest {
     @Test
@@ -180,6 +256,56 @@ class ScreeningPolicyTest {
         assertEquals(VerdictReason.RULE, decide(Incoming(scammer, notInContacts = true), silence, scoped).reason)
         assertEquals(VerdictReason.HIDDEN, decide(Incoming(null, notInContacts = true), silence, scoped).reason)
         assertEquals(VerdictReason.REPEATED, decide(Incoming(scammer, calledRecently = true, notInContacts = true), block, scoped).reason)
+    }
+
+    @Test
+    fun `quiet hours make unknown callers stricter but keep allow rules, contacts and repeated callers`() {
+        val scoped = RuleSets.compile(listOf(
+            RuleSpec(1, "92*", RuleAction.SILENCE),
+            RuleSpec(2, "+92 300 1234567", RuleAction.ALLOW),
+            RuleSpec(3, "1415*", RuleAction.BLOCK),
+        ))
+        val stranger = NormalizedNumber("447700900123", true)
+        val utc = ZoneOffset.UTC
+        // Friday 18 December 2026, 23:00 and 12:00 UTC.
+        val night = LocalDateTime.of(2026, 12, 18, 23, 0).toInstant(utc)
+        val noon = LocalDateTime.of(2026, 12, 18, 12, 0).toInstant(utc)
+        fun settings(unknown: RuleAction, quiet: RuleAction) = ScreeningSettings(
+            unknownCallers = unknown,
+            allowRepeated = true,
+            quietHours = QuietHours(scheduled = true, days = setOf(DayOfWeek.FRIDAY), action = quiet),
+        )
+        fun decideAt(at: Instant, incoming: Incoming, settings: ScreeningSettings) =
+            ScreeningPolicy.decide(incoming, settings, scoped, at, utc)
+
+        val quietSilence = settings(RuleAction.ALLOW, RuleAction.SILENCE)
+        assertEquals(Verdict(RuleAction.SILENCE, VerdictReason.QUIET_HOURS), decideAt(night, Incoming(stranger, notInContacts = true), quietSilence))
+        assertEquals(Verdict(RuleAction.SILENCE, VerdictReason.QUIET_HOURS), decideAt(night, Incoming(null, notInContacts = true), quietSilence))
+        assertEquals(Verdict(RuleAction.ALLOW, VerdictReason.NO_MATCH), decideAt(noon, Incoming(stranger, notInContacts = true), quietSilence))
+        // Allow rules, contacts (and connected apps' checks) and repeated callers still ring.
+        assertEquals(VerdictReason.RULE, decideAt(night, Incoming(friend, notInContacts = true), settings(RuleAction.BLOCK, RuleAction.BLOCK)).reason)
+        assertEquals(RuleAction.ALLOW, decideAt(night, Incoming(friend, notInContacts = true), settings(RuleAction.BLOCK, RuleAction.BLOCK)).action)
+        assertEquals(RuleAction.ALLOW, decideAt(night, Incoming(stranger), quietSilence).action)
+        assertEquals(VerdictReason.REPEATED, decideAt(night, Incoming(stranger, calledRecently = true, notInContacts = true), quietSilence).reason)
+
+        // The stricter of the usual setting and quiet hours wins; the usual setting keeps credit for a tie.
+        assertEquals(Verdict(RuleAction.BLOCK, VerdictReason.QUIET_HOURS), decideAt(night, Incoming(stranger, notInContacts = true), settings(RuleAction.SILENCE, RuleAction.BLOCK)))
+        assertEquals(Verdict(RuleAction.SILENCE, VerdictReason.UNKNOWN), decideAt(noon, Incoming(stranger, notInContacts = true), settings(RuleAction.SILENCE, RuleAction.BLOCK)))
+        assertEquals(Verdict(RuleAction.BLOCK, VerdictReason.UNKNOWN), decideAt(night, Incoming(stranger, notInContacts = true), settings(RuleAction.BLOCK, RuleAction.SILENCE)))
+        assertEquals(Verdict(RuleAction.SILENCE, VerdictReason.UNKNOWN), decideAt(night, Incoming(stranger, notInContacts = true), settings(RuleAction.SILENCE, RuleAction.SILENCE)))
+        // Like the usual setting, quiet hours beat a silence rule but not a block rule.
+        assertEquals(VerdictReason.QUIET_HOURS, decideAt(night, Incoming(scammer, notInContacts = true), settings(RuleAction.ALLOW, RuleAction.BLOCK)).reason)
+        assertEquals(VerdictReason.RULE, decideAt(night, Incoming(NormalizedNumber("14155550100", true), notInContacts = true), quietSilence).reason)
+    }
+
+    @Test
+    fun `quiet now applies until turned off and never to messages`() {
+        val stranger = NormalizedNumber("447700900123", true)
+        val quietNow = ScreeningSettings(quietHours = QuietHours(manual = true, action = RuleAction.BLOCK))
+        assertEquals(Verdict(RuleAction.BLOCK, VerdictReason.QUIET_HOURS), decide(Incoming(stranger, notInContacts = true), quietNow))
+        assertEquals(RuleAction.ALLOW, decide(Incoming(stranger, Channel.MESSAGE, notInContacts = true), quietNow).action)
+        val off = quietNow.copy(quietHours = quietNow.quietHours.copy(manual = false))
+        assertEquals(RuleAction.ALLOW, decide(Incoming(stranger, notInContacts = true), off).action)
     }
 
     @Test

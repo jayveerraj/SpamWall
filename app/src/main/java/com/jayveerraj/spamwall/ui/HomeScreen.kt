@@ -2,6 +2,7 @@ package com.jayveerraj.spamwall.ui
 
 import android.app.role.RoleManager
 import android.os.Build
+import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -56,13 +57,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +75,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -83,9 +89,12 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -95,12 +104,21 @@ import com.jayveerraj.spamwall.R
 import com.jayveerraj.spamwall.data.ConnectedApp
 import com.jayveerraj.spamwall.data.ScreeningEvent
 import com.jayveerraj.spamwall.rules.Channel
+import com.jayveerraj.spamwall.rules.QuietHours
 import com.jayveerraj.spamwall.rules.RuleAction
 import com.jayveerraj.spamwall.rules.ScreeningSettings
 import com.jayveerraj.spamwall.screening.Evaluation
 import com.jayveerraj.spamwall.screening.Screener
+import kotlinx.coroutines.delay
+import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.time.temporal.WeekFields
+import java.util.Locale
 
 private const val RECENT_COUNT = 3
 
@@ -121,6 +139,7 @@ fun HomeScreen(model: MainViewModel, modifier: Modifier = Modifier, onShowHistor
         StatusCard(protectionOn = settings.enabled, ruleCount = ruleSets?.size ?: 0, stoppedToday = stoppedToday)
         SectionTitle(stringResource(R.string.home_settings_title))
         QuickToggles(settings, model::updateSettings)
+        QuietHoursCard(settings.quietHours) { transform -> model.updateSettings { it.copy(quietHours = transform(it.quietHours)) } }
         Spacer(Modifier.height(16.dp))
         NumberTester(model)
         ConnectedApps(connectedApps, onDisconnect = model::disconnect)
@@ -297,6 +316,13 @@ private fun QuickToggles(settings: ScreeningSettings, update: ((ScreeningSetting
             state = if (settings.unknownCallers == RuleAction.ALLOW) null else actionLabel(settings.unknownCallers),
         ) { update { it.copy(unknownCallers = it.unknownCallers.nextUnknownCallersAction()) } },
         QuickToggle(
+            label = stringResource(R.string.setting_quiet_now),
+            icon = SpamWallIcons.Bedtime,
+            checked = settings.quietHours.manual,
+            summary = stringResource(R.string.setting_quiet_now_summary, actionLabel(settings.quietHours.action).inSentence()),
+            state = if (settings.quietHours.manual) actionLabel(settings.quietHours.action) else null,
+        ) { on -> update { it.copy(quietHours = it.quietHours.copy(manual = on)) } },
+        QuickToggle(
             label = stringResource(R.string.setting_block_hidden),
             icon = Icons.Filled.Lock,
             checked = settings.blockHidden,
@@ -403,6 +429,152 @@ private fun ToggleTile(toggle: QuickToggle, onToggled: () -> Unit, modifier: Mod
             }
         }
     }
+}
+
+/** The quiet hours schedule, and the action shared with "Quiet now". */
+@Composable
+private fun QuietHoursCard(quiet: QuietHours, update: ((QuietHours) -> QuietHours) -> Unit) {
+    // Which end of the window is being picked: true for the start, false for the end.
+    var picking by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val now by produceState(Instant.now()) {
+        while (true) {
+            delay(30_000)
+            value = Instant.now()
+        }
+    }
+    val activeNow = quiet.isActive(now, ZoneId.systemDefault())
+    val locale = LocalLocale.current.platformLocale
+    val weekDays = remember(locale) { localWeek(locale) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.quiet_hours_title), style = MaterialTheme.typography.titleMedium)
+                    val days = when (quiet.days.size) {
+                        0 -> stringResource(R.string.quiet_hours_no_days)
+                        DayOfWeek.entries.size -> stringResource(R.string.quiet_hours_every_day)
+                        else -> weekDays.filter { it in quiet.days }.joinToString(", ") { it.getDisplayName(TextStyle.SHORT, locale) }
+                    }
+                    Text(
+                        if (quiet.scheduled) stringResource(R.string.quiet_hours_schedule, clockText(quiet.start), clockText(quiet.end), days)
+                        else stringResource(R.string.state_off),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (activeNow) {
+                        Text(
+                            stringResource(R.string.quiet_hours_on_now),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+                Switch(checked = quiet.scheduled, onCheckedChange = { on -> update { it.copy(scheduled = on) } })
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { picking = true }, enabled = quiet.scheduled, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.quiet_hours_from, clockText(quiet.start)))
+                }
+                OutlinedButton(onClick = { picking = false }, enabled = quiet.scheduled, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.quiet_hours_to, clockText(quiet.end)))
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                weekDays.forEach { day ->
+                    DayToggle(day, checked = day in quiet.days, enabled = quiet.scheduled) { on ->
+                        update { it.copy(days = if (on) it.days + day else it.days - day) }
+                    }
+                }
+            }
+            Text(
+                stringResource(R.string.quiet_hours_action),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+            val actions = listOf(RuleAction.SILENCE, RuleAction.BLOCK)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                actions.forEachIndexed { index, action ->
+                    SegmentedButton(
+                        selected = quiet.action == action,
+                        onClick = { update { it.copy(action = action) } },
+                        shape = SegmentedButtonDefaults.itemShape(index, actions.size),
+                    ) { Text(actionLabel(action)) }
+                }
+            }
+            Text(
+                stringResource(R.string.quiet_hours_help),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 12.dp),
+            )
+        }
+    }
+
+    picking?.let { start ->
+        TimeDialog(
+            initial = if (start) quiet.start else quiet.end,
+            onDismiss = { picking = null },
+            onConfirm = { time ->
+                update { if (start) it.copy(start = time) else it.copy(end = time) }
+                picking = null
+            },
+        )
+    }
+}
+
+/** The days of the week in the order the user's locale starts the week. */
+private fun localWeek(locale: Locale): List<DayOfWeek> {
+    val first = WeekFields.of(locale).firstDayOfWeek
+    return List(7) { first.plus(it.toLong()) }
+}
+
+@Composable
+private fun DayToggle(day: DayOfWeek, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val container by animateColorAsState(if (checked) colors.primary else colors.surfaceContainerHighest, label = "dayContainer")
+    val content by animateColorAsState(if (checked) colors.onPrimary else colors.onSurfaceVariant, label = "dayContent")
+    val locale = LocalLocale.current.platformLocale
+    val name = day.getDisplayName(TextStyle.FULL, locale)
+    Surface(
+        shape = CircleShape,
+        color = container,
+        contentColor = content,
+        modifier = Modifier
+            .size(40.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
+            .semantics { contentDescription = name }
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(day.getDisplayName(TextStyle.NARROW, locale), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+/** [time] as the phone shows times, following its 12 / 24-hour setting. */
+@Composable
+private fun clockText(time: LocalTime): String {
+    val context = LocalContext.current
+    val locale = LocalLocale.current.platformLocale
+    val pattern = DateFormat.getBestDateTimePattern(locale, if (DateFormat.is24HourFormat(context)) "Hm" else "hma")
+    return time.format(DateTimeFormatter.ofPattern(pattern, locale))
+}
+
+@Composable
+private fun TimeDialog(initial: LocalTime, onDismiss: () -> Unit, onConfirm: (LocalTime) -> Unit) {
+    val context = LocalContext.current
+    val state = rememberTimePickerState(initial.hour, initial.minute, DateFormat.is24HourFormat(context))
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { TimePicker(state) },
+        confirmButton = { TextButton(onClick = { onConfirm(LocalTime.of(state.hour, state.minute)) }) { Text(stringResource(R.string.ok)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
 }
 
 @Composable

@@ -1,5 +1,7 @@
 package com.jayveerraj.spamwall.client
 
+import com.jayveerraj.spamwall.rules.VerdictReason
+
 /**
  * How other apps talk to SpamWall: [android.content.ContentResolver.call] on [AUTHORITY] with one
  * of the `METHOD_` names and a Bundle of `EXTRA_` keys. [SpamWallClient] wraps all of it.
@@ -15,8 +17,14 @@ object SpamWallContract {
     const val PACKAGE = "com.jayveerraj.spamwall"
     const val AUTHORITY = "com.jayveerraj.spamwall.api"
 
-    /** Raised when a method or extra is added; older SpamWall versions ignore what they don't know. */
-    const val API_VERSION = 1
+    /**
+     * Raised when a method, extra or enum value is added; older SpamWall versions ignore what they
+     * don't know. Clients send theirs as [EXTRA_API_VERSION] with every call, so SpamWall only sends
+     * them values they know (see [wireReason]).
+     *
+     * 2: the `"quiet_hours"` reason.
+     */
+    const val API_VERSION = 2
 
     /**
      * Asks the user to approve the calling app. Must be launched for a result (Activity Result
@@ -54,6 +62,7 @@ object SpamWallContract {
      */
     const val METHOD_HISTORY = "history"
 
+    /** In every call: the [API_VERSION] the client was built with, 1 when absent. Out of [METHOD_STATUS]: SpamWall's. */
     const val EXTRA_API_VERSION = "api_version"
     const val EXTRA_APPROVED = "approved"
 
@@ -72,7 +81,13 @@ object SpamWallContract {
     /** `"block"`, `"silence"` or `"allow"`. */
     const val EXTRA_ACTION = "action"
 
-    /** Why: `"rule"`, `"no_match"`, `"disabled"`, `"hidden"`, `"unverified"`, `"repeated"`, `"reported"` or `"unknown"` (history only: the caller wasn't a contact). */
+    /**
+     * Why: `"rule"`, `"no_match"`, `"disabled"`, `"hidden"`, `"unverified"`, `"repeated"`,
+     * `"reported"`, `"unknown"` (history only: the caller wasn't a contact) or `"quiet_hours"`
+     * (history only: the caller wasn't a contact and quiet hours were on; API 2, sent as
+     * `"unknown"` to older clients). Reasons a client doesn't know may be added later: read them
+     * as VerdictReason.OTHER.
+     */
     const val EXTRA_REASON = "reason"
 
     /** Rule note, or pattern if it has none; for [METHOD_LOG] and [METHOD_ADD_RULE], a short note. */
@@ -106,4 +121,15 @@ object SpamWallContract {
 
     /** The lower-case name an enum value travels as. */
     fun wire(value: Enum<*>): String = value.name.lowercase()
+
+    /**
+     * [reason] for a client built with API [clientApi]: a reason added after that version travels
+     * as the closest one the client knows, so it still parses it.
+     */
+    fun wireReason(reason: VerdictReason, clientApi: Int): String = wire(
+        if (reason == VerdictReason.QUIET_HOURS && clientApi < 2) VerdictReason.UNKNOWN else reason
+    )
+
+    /** A reason as sent by SpamWall; [VerdictReason.OTHER] for one added after this library. Null if absent. */
+    fun parseReason(text: String?): VerdictReason? = text?.let { VerdictReason.parse(it) ?: VerdictReason.OTHER }
 }

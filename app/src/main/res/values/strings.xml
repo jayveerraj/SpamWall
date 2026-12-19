@@ -11,6 +11,7 @@
     <string name="add">Add</string>
     <string name="delete">Delete</string>
     <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
     <string name="close">Close</string>
 
     <!-- Rule actions -->
@@ -39,6 +40,8 @@
     <string name="verdict_repeated">Rang because it called again within a few minutes.</string>
     <string name="verdict_unknown_silenced">Not in your contacts: silenced.</string>
     <string name="verdict_unknown_blocked">Not in your contacts: blocked.</string>
+    <string name="verdict_quiet_hours_silenced">Silenced: quiet hours</string>
+    <string name="verdict_quiet_hours_blocked">Blocked: quiet hours</string>
     <string name="verdict_blocked_by">Blocked by %1$s</string>
     <string name="verdict_silenced_by">Silenced by %1$s</string>
     <string name="verdict_allowed_by">Allowed by %1$s</string>
@@ -74,6 +77,17 @@
     </plurals>
     <string name="setting_unknown_callers">Unknown callers</string>
     <string name="setting_unknown_callers_summary">Tap to switch between Off, Silence and Block for calls from numbers not in your contacts, hidden ones included. Silenced calls still show on screen. Your allow rules still ring.</string>
+    <string name="setting_quiet_now">Quiet now</string>
+    <string name="setting_quiet_now_summary">Turn on at bedtime and off when you wake up. Until then, calls from numbers not in your contacts get the quiet hours action (%1$s) if it is stricter than Unknown callers. Your allow rules and repeated callers still ring.</string>
+    <string name="quiet_hours_title">Quiet hours</string>
+    <string name="quiet_hours_schedule">%1$s – %2$s · %3$s</string>
+    <string name="quiet_hours_every_day">Every day</string>
+    <string name="quiet_hours_no_days">No days chosen</string>
+    <string name="quiet_hours_on_now">On now</string>
+    <string name="quiet_hours_from">From %1$s</string>
+    <string name="quiet_hours_to">To %1$s</string>
+    <string name="quiet_hours_action">Unknown callers during quiet hours</string>
+    <string name="quiet_hours_help">Calls from numbers not in your contacts, hidden ones included, are silenced or blocked during these hours if that is stricter than Unknown callers. Your allow rules and repeated callers still ring. Hours after midnight belong to the day they start on; the same start and end time means 24 hours.</string>
     <string name="test_title">Test a number or sender</string>
     <string name="test_hint">Phone number</string>
     <string name="test_hint_message">Phone number or sender name</string>

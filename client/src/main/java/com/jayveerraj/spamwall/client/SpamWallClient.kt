@@ -15,6 +15,7 @@ import com.jayveerraj.spamwall.rules.VerdictReason
 /** SpamWall's answer to [SpamWallClient.check]. */
 data class SpamWallVerdict(
     val action: RuleAction,
+    /** [VerdictReason.OTHER] when SpamWall is newer than this library and gave a reason it doesn't know. */
     val reason: VerdictReason,
     /** Note (or pattern) of the rule that decided, if a rule did. */
     val ruleLabel: String?,
@@ -32,6 +33,7 @@ data class SpamWallEvent(
     /** Number or sender name as shown to the user; empty for hidden callers. */
     val address: String,
     val action: RuleAction,
+    /** [VerdictReason.OTHER] when SpamWall is newer than this library and gave a reason it doesn't know. */
     val reason: VerdictReason,
     val label: String?,
     val source: String?,
@@ -79,7 +81,7 @@ class SpamWallClient(context: Context) {
         }) ?: return null
         return SpamWallVerdict(
             action = RuleAction.parse(result.getString(C.EXTRA_ACTION).orEmpty()) ?: return null,
-            reason = VerdictReason.parse(result.getString(C.EXTRA_REASON)) ?: return null,
+            reason = C.parseReason(result.getString(C.EXTRA_REASON)) ?: return null,
             ruleLabel = result.getString(C.EXTRA_LABEL),
             ruleSource = result.getString(C.EXTRA_SOURCE),
             display = result.getString(C.EXTRA_DISPLAY),
@@ -124,7 +126,7 @@ class SpamWallClient(context: Context) {
                 channel = Channel.parse(event.getString(C.EXTRA_CHANNEL)) ?: return@mapNotNull null,
                 address = event.getString(C.EXTRA_ADDRESS).orEmpty(),
                 action = RuleAction.parse(event.getString(C.EXTRA_ACTION).orEmpty()) ?: return@mapNotNull null,
-                reason = VerdictReason.parse(event.getString(C.EXTRA_REASON)) ?: return@mapNotNull null,
+                reason = C.parseReason(event.getString(C.EXTRA_REASON)) ?: return@mapNotNull null,
                 label = event.getString(C.EXTRA_LABEL),
                 source = event.getString(C.EXTRA_SOURCE),
                 reporter = event.getString(C.EXTRA_REPORTER),
@@ -133,6 +135,7 @@ class SpamWallClient(context: Context) {
     }
 
     private fun call(method: String, extras: Bundle = Bundle()): Bundle? = try {
+        extras.putInt(C.EXTRA_API_VERSION, C.API_VERSION)
         context.contentResolver.call(C.AUTHORITY, method, null, extras)
     } catch (_: RuntimeException) {
         // Not installed (unknown authority), not approved (SecurityException) or SpamWall failed.

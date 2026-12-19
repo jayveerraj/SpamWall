@@ -28,6 +28,13 @@ messaging and dialer apps you connect to it use its rules for messages too (see
   that doesn't read contacts, and SpamWall doesn't ask for that permission.
 - **Unknown callers**: one tap on Home switches calls from numbers not in your contacts between
   *Off*, *Silence* and *Block*, like a `*` rule. Allow rules still ring.
+- **Quiet hours**: a start and end time (it may cross midnight, e.g. 22:00–07:00), the days of
+  the week, and *Silence* or *Block* for unknown callers during those hours. The stricter of
+  *Unknown callers* and quiet hours wins. A window belongs to the day it starts on (Friday
+  22:00–07:00 covers Saturday 03:00); the same start and end time means 24 hours. **Quiet
+  now** (a tile on Home) applies the same action right away, for example at bedtime, until you
+  turn it off. Contacts, allow rules and the repeated-caller switch keep working; the history
+  says *Silenced: quiet hours* (or *Blocked*).
 - **Optional switches**: block hidden numbers, block spoofed caller IDs (STIR/SHAKEN,
   Android 11+), let a blocked number ring if it calls again within 5 minutes (emergencies).
   These switches apply to calls only.
@@ -166,6 +173,11 @@ default dialer's own screening, and SpamWall records the calls it screens. A dia
 `check(Channel.CALL, number)` to show why a call was blocked; SpamWall won't record it twice.
 The methods and their Bundle keys are documented in `SpamWallContract`, for apps that don't use
 the client library.
+
+The client sends its API version with every call, and SpamWall only answers with values that
+version knows: a `quiet_hours` reason in the history reaches clients older than API 2 as
+`unknown`. In the other direction, a reason from a newer SpamWall than the client library reads
+as `VerdictReason.OTHER` instead of being dropped.
 
 ## Not covered (yet)
 

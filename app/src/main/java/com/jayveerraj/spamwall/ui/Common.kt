@@ -88,6 +88,11 @@ fun verdictText(verdict: Verdict, reporter: String? = null): String = when (verd
     VerdictReason.UNKNOWN -> stringResource(
         if (verdict.action == RuleAction.BLOCK) R.string.verdict_unknown_blocked else R.string.verdict_unknown_silenced
     )
+    VerdictReason.QUIET_HOURS -> stringResource(
+        if (verdict.action == RuleAction.BLOCK) R.string.verdict_quiet_hours_blocked else R.string.verdict_quiet_hours_silenced
+    )
+    // Only connected apps read this, for a reason from a newer SpamWall.
+    VerdictReason.OTHER -> actionLabel(verdict.action)
     VerdictReason.RULE, VerdictReason.REPORTED -> {
         val name = if (verdict.reason == VerdictReason.REPORTED) {
             val app = reporter ?: stringResource(R.string.unknown_app)
@@ -136,6 +141,10 @@ object SpamWallIcons {
             "l1.51,1.51C20.63,14.91 21,13.5 21,12c0,-4.28 -2.99,-7.86 -7,-8.77v2.06c2.89,0.86 5,3.54 5,6.71zM4.27,3L3,4.27 7.73,9H3v6h4l5,5" +
             "v-6.73l4.25,4.25c-0.67,0.52 -1.42,0.93 -2.25,1.18v2.06c1.38,-0.31 2.63,-0.95 3.69,-1.81L19.73,21 21,19.73l-9,-9L4.27,3z" +
             "M12,4L9.91,6.09 12,8.18V4z",
+    )
+    val Bedtime = icon(
+        "Bedtime",
+        "M12.34,2.02C6.59,1.82 2,6.42 2,12c0,5.52 4.48,10 10,10 3.71,0 6.93,-2.02 8.66,-5.02 -7.51,-0.25 -12.09,-8.43 -8.32,-14.96z",
     )
 
     private fun icon(name: String, path: String) = ImageVector.Builder(
